@@ -1,0 +1,55 @@
+/*
+ * Дизайн-токены «Стиль-Адаптер» по Design.md (раздел 12).
+ * Три основных цвета: фон, текст, акцент. Остальное — производные.
+ */
+:root {
+  /* Светлая тема (день) */
+  --bg: #fdf8f3;
+  --text: #2d2a26;
+  --accent: #d9774a;
+  --surface: #ffffff;
+
+  --border: rgba(45, 42, 38, 0.12);
+  --text-muted: rgba(45, 42, 38, 0.5);
+  --accent-soft: rgba(217, 119, 74, 0.12);
+  --chip-bg: rgba(45, 42, 38, 0.04);
+  --card-border: transparent;
+  --shadow-card: 0 2px 8px rgba(45, 42, 38, 0.06);
+
+  /* Отступы */
+  --space-1: 8px;
+  --space-2: 16px;
+  --space-3: 24px;
+  --space-4: 32px;
+  --space-5: 48px;
+  --space-6: 64px;
+
+  /* Скругления */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+
+  /* Шрифты */
+  --font-ui: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-text: 'Source Serif 4', Georgia, 'Times New Roman', serif;
+
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  /* Тёмная тема (ночь) */
+  --bg: #1f1d1a;
+  --text: #f2ede6;
+  --accent: #e8946a;
+  --surface: #2a2724;
+
+  --border: rgba(242, 237, 230, 0.1);
+  --text-muted: rgba(242, 237, 230, 0.5);
+  --accent-soft: rgba(232, 148, 106, 0.14);
+  --chip-bg: rgba(242, 237, 230, 0.06);
+  --card-border: var(--border);
+  --shadow-card: none;
+
+  color-scheme: dark;
+}

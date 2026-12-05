@@ -1,0 +1,13 @@
+{
+  "name": "style-adapter-alwaysdata",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Runtime-only package for alwaysdata deployment",
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "dotenv": "^16.4.7",
+    "express": "^5.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "zod": "^3.24.1"
+  }
+}

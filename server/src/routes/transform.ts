@@ -1,0 +1,172 @@
+import { Router } from 'express';
+import { z } from 'zod';
+
+import { createAuthMiddleware } from '../auth/middleware';
+import type { AppConfig } from '../config';
+import type { GenerationInput } from '../domain/types';
+import { extractEntities } from '../entities/extract';
+import { checkPreservation } from '../entities/preservation';
+import { LimitStore } from '../limit/limitStore';
+import { LlmProviderError, LlmTimeoutError } from '../llm/errors';
+import type { LlmClient } from '../llm/provider';
+import type { Logger } from '../logger';
+import type { UsageStore } from '../usage/usageStore';
+import { countWords } from '../validation';
+
+export interface TransformRouterDeps {
+  config: AppConfig;
+  limitStore: LimitStore;
+  usageStore: UsageStore;
+  llm: LlmClient;
+  logger: Logger;
+}
+
+const transformSchema = z.object({
+  text: z.string().max(5000),
+  preset: z.enum(['friends', 'boss', 'social', 'diary']),
+  tone: z.enum(['friendly', 'neutral', 'strict']),
+  lengthMode: z.enum(['shorter', 'same', 'longer']),
+  formality: z.number().int().min(0).max(100),
+  factsMode: z.enum(['preserve', 'reformat']),
+});
+
+export function createTransformRouter({ config, limitStore, usageStore, llm, logger }: TransformRouterDeps): Router {
+  const router = Router();
+  const requireAuth = createAuthMiddleware(config.jwtSecret);
+
+  router.get('/limit', requireAuth, (req, res) => {
+    res.json({ limit: limitStore.status(req.user as string) });
+  });
+
+  router.post('/transform', requireAuth, async (req, res) => {
+    const username = req.user as string;
+    const startedAt = Date.now();
+
+    const parsed = transformSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'validation', message: 'Проверьте параметры запроса' });
+      return;
+    }
+
+    const { text, preset, tone, lengthMode, formality, factsMode } = parsed.data;
+    const words = countWords(text);
+
+    if (words === 0) {
+      res.status(400).json({ error: 'empty_input', message: 'Введите хотя бы одно слово' });
+      return;
+    }
+    if (words > config.maxWords) {
+      res.status(400).json({
+        error: 'too_long',
+        message: `Сократите текст до ${config.maxWords} слов`,
+        maxWords: config.maxWords,
+      });
+      return;
+    }
+
+    // Сначала проверяем лимит, затем списываем попытку до вызова LLM.
+    const before = limitStore.status(username);
+    if (before.remaining <= 0) {
+      res.status(429).json({
+        error: 'limit_exceeded',
+        message: 'Лимит преобразований на сегодня исчерпан',
+        limit: before,
+      });
+      return;
+    }
+    const consumed = limitStore.consume(username);
+    if (!consumed.allowed) {
+      res.status(429).json({
+        error: 'limit_exceeded',
+        message: 'Лимит преобразований на сегодня исчерпан',
+        limit: consumed.status,
+      });
+      return;
+    }
+
+    const entities = extractEntities(text);
+    const input: GenerationInput = {
+      text,
+      preset,
+      tone,
+      lengthMode,
+      formality,
+      factsMode,
+      entities,
+    };
+
+    try {
+      const result = await llm.generate(input);
+      const rawVariants = result.variants;
+      if (rawVariants.length < 2) {
+        throw new LlmProviderError('not_enough_variants');
+      }
+
+      const variants = rawVariants.slice(0, 2).map((variantText, index) => ({
+        id: index + 1,
+        text: variantText,
+        entities: checkPreservation(entities, variantText),
+      }));
+
+      const missing = variants.reduce(
+        (total, variant) => total + variant.entities.filter((entity) => !entity.preserved).length,
+        0,
+      );
+
+      const limit = limitStore.status(username);
+      usageStore.record({
+        username,
+        at: new Date(startedAt),
+        usage: result.usage,
+        provider: llm.name,
+        preset,
+        durationMs: Date.now() - startedAt,
+      });
+
+      // Логируем только метаданные — без текста пользователя.
+      logger.info('transform_success', {
+        words,
+        preset,
+        tone,
+        lengthMode,
+        formality,
+        factsMode,
+        durationMs: Date.now() - startedAt,
+        variants: variants.length,
+        entities: entities.length,
+        missingEntities: missing,
+        usageTokens: result.usage.totalTokens,
+        usageEstimated: result.usage.estimated,
+      });
+
+      res.json({ variants, limit });
+    } catch (error) {
+      // Техническая ошибка не должна списывать попытку (ТЗ п. 12.2).
+      limitStore.refund(username);
+      const limit = limitStore.status(username);
+
+      if (error instanceof LlmTimeoutError) {
+        logger.warn('transform_timeout', { durationMs: Date.now() - startedAt, preset });
+        res.status(504).json({
+          error: 'timeout',
+          message: 'Превышено время ожидания ответа',
+          limit,
+        });
+        return;
+      }
+
+      logger.error('transform_provider_error', {
+        durationMs: Date.now() - startedAt,
+        preset,
+        reason: error instanceof LlmProviderError ? error.reason : 'unknown',
+      });
+      res.status(502).json({
+        error: 'provider_error',
+        message: 'Сервис генерации временно недоступен',
+        limit,
+      });
+    }
+  });
+
+  return router;
+}

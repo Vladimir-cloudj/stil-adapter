@@ -1,0 +1,149 @@
+import path from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import { loadConfig } from '../src/config';
+import { loadCaBundle } from '../src/llm/gigachat';
+
+function env(overrides: Record<string, string>): NodeJS.ProcessEnv {
+  return { ...overrides } as NodeJS.ProcessEnv;
+}
+
+describe('loadConfig — провайдеры', () => {
+  it('по умолчанию включает mock и не требует ключей', () => {
+    const config = loadConfig(env({}));
+    expect(config.llm.provider).toBe('mock');
+    expect(config.gigachat.authKey).toBe('');
+  });
+
+  it('автоматически включает GigaChat, если ключ задан, а провайдер не указан', () => {
+    const config = loadConfig(env({ GIGACHAT_AUTH_KEY: 'test-key' }));
+    expect(config.llm.provider).toBe('gigachat');
+    expect(config.gigachat.authKey).toBe('test-key');
+  });
+
+  it('собирает ключ авторизации из Client ID и Client Secret', () => {
+    const config = loadConfig(
+      env({ GIGACHAT_CLIENT_ID: 'my-id', GIGACHAT_CLIENT_SECRET: 'my-secret' }),
+    );
+    expect(config.llm.provider).toBe('gigachat');
+    expect(config.gigachat.authKey).toBe(
+      Buffer.from('my-id:my-secret', 'utf8').toString('base64'),
+    );
+  });
+
+  it('готовый GIGACHAT_AUTH_KEY имеет приоритет над парой ID/Secret', () => {
+    const config = loadConfig(
+      env({
+        GIGACHAT_AUTH_KEY: 'ready-key',
+        GIGACHAT_CLIENT_ID: 'my-id',
+        GIGACHAT_CLIENT_SECRET: 'my-secret',
+      }),
+    );
+    expect(config.gigachat.authKey).toBe('ready-key');
+  });
+
+  it('явный LLM_PROVIDER=mock имеет приоритет над наличием ключа', () => {
+    const config = loadConfig(env({ LLM_PROVIDER: 'mock', GIGACHAT_AUTH_KEY: 'test-key' }));
+    expect(config.llm.provider).toBe('mock');
+  });
+
+  it('включает GigaChat и читает его настройки', () => {
+    const config = loadConfig(
+      env({
+        LLM_PROVIDER: 'gigachat',
+        GIGACHAT_AUTH_KEY: 'test-key',
+        GIGACHAT_SCOPE: 'GIGACHAT_API_PERS',
+        GIGACHAT_MODEL: 'GigaChat-2-Pro',
+        GIGACHAT_TIMEOUT_MS: '9000',
+        GIGACHAT_MAX_TOKENS: '900',
+      }),
+    );
+
+    expect(config.llm.provider).toBe('gigachat');
+    expect(config.gigachat.authKey).toBe('test-key');
+    expect(config.gigachat.model).toBe('GigaChat-2-Pro');
+    expect(config.gigachat.timeoutMs).toBe(9000);
+    expect(config.gigachat.maxTokens).toBe(900);
+    expect(config.gigachat.oauthUrl).toContain('ngw.devices.sberbank.ru');
+    expect(config.gigachat.apiBaseUrl).toBe('https://api.giga.chat/v1');
+    expect(config.gigachat.scope).toBe('GIGACHAT_API_PERS');
+  });
+
+  it('по умолчанию указывает на встроенный сертификат Минцифры', () => {
+    const config = loadConfig(env({ LLM_PROVIDER: 'gigachat' }));
+    expect(config.gigachat.caCertPath).toMatch(/russian_trusted_root_ca\.crt$/u);
+  });
+
+  it('не подставляет ключ GigaChat в конфиг OpenAI', () => {
+    const config = loadConfig(env({ LLM_PROVIDER: 'openai', LLM_API_KEY: 'openai-key' }));
+    expect(config.llm.provider).toBe('openai');
+    expect(config.llm.apiKey).toBe('openai-key');
+    expect(config.gigachat.authKey).toBe('');
+  });
+});
+
+describe('loadConfig — VK-бот', () => {
+  it('выключен без токена и ID сообщества', () => {
+    const config = loadConfig(env({}));
+    expect(config.vk.enabled).toBe(false);
+    expect(config.vk.groupId).toBe(0);
+    expect(config.vk.adminUserIds).toEqual([]);
+  });
+
+  it('включается при наличии токена и ID, читает админов и часовой пояс', () => {
+    const config = loadConfig(
+      env({
+        VK_GROUP_TOKEN: 'community-token',
+        VK_GROUP_ID: '-123456789',
+        VK_ADMIN_USER_IDS: '111, id222, 333, 111',
+        VK_ADMIN_PASSWORD: 'test-password',
+        VK_TIMEZONE: 'UTC',
+        VK_LONGPOLL_WAIT: '60',
+      }),
+    );
+
+    expect(config.vk.enabled).toBe(true);
+    expect(config.vk.groupId).toBe(123456789);
+    expect(config.vk.token).toBe('community-token');
+    expect(config.vk.adminUserIds).toEqual([111, 222, 333]);
+    expect(config.vk.adminPassword).toBe('test-password');
+    expect(config.vk.timeZone).toBe('UTC');
+    expect(config.vk.longPollWaitSec).toBe(60);
+  });
+
+  it('VK_BOT_ENABLED=false выключает бота даже при заданных ключах', () => {
+    const config = loadConfig(
+      env({
+        VK_BOT_ENABLED: 'false',
+        VK_GROUP_TOKEN: 'community-token',
+        VK_GROUP_ID: '123',
+      }),
+    );
+    expect(config.vk.enabled).toBe(false);
+  });
+
+  it('некорректный часовой пояс заменяется на Europe/Moscow', () => {
+    const config = loadConfig(
+      env({ VK_GROUP_TOKEN: 'token', VK_GROUP_ID: '123', VK_TIMEZONE: 'Mars/Base' }),
+    );
+    expect(config.vk.timeZone).toBe('Europe/Moscow');
+  });
+});
+
+describe('loadCaBundle', () => {
+  it('загружает стандартные корни Node.js вместе с сертификатом Минцифры', () => {
+    const bundle = loadCaBundle(path.resolve(process.cwd(), 'certs/russian_trusted_root_ca.crt'));
+    expect(bundle).toBeDefined();
+    expect(bundle?.length ?? 0).toBeGreaterThan(1);
+    expect(bundle?.some((cert) => cert.includes('BEGIN CERTIFICATE'))).toBe(true);
+  });
+
+  it('возвращает undefined, если файла нет', () => {
+    expect(loadCaBundle(path.resolve(process.cwd(), 'certs/does-not-exist.crt'))).toBeUndefined();
+  });
+
+  it('возвращает undefined без пути', () => {
+    expect(loadCaBundle(undefined)).toBeUndefined();
+  });
+});

@@ -1,0 +1,46 @@
+$ npm run typecheck
+
+$ npm test
+> style-adapter@1.0.0 test
+> npm run test --workspace server
+> server@1.0.0 test
+> vitest run
+The CJS build of Vite's Node API is deprecated. See https://vite.dev/guide/troubleshooting.html#vite-cjs-node-api-deprecated for more details.
+ RUN  v2.1.9 C:/Users/User/Documents/Coda-project/server
+ ✓ tests/validation.test.ts (3 tests) 7ms
+ ✓ tests/limit.test.ts (5 tests) 14ms
+stderr | tests/config.test.ts > loadConfig — провайдеры > по умолчанию включает mock и не требует ключей
+stderr | tests/config.test.ts > loadConfig — провайдеры > автоматически включает GigaChat, если ключ задан, а провайдер не указан
+stderr | tests/config.test.ts > loadConfig — провайдеры > собирает ключ авторизации из Client ID и Client Secret
+stderr | tests/config.test.ts > loadConfig — провайдеры > готовый GIGACHAT_AUTH_KEY имеет приоритет над парой ID/Secret
+stderr | tests/config.test.ts > loadConfig — провайдеры > явный LLM_PROVIDER=mock имеет приоритет над наличием ключа
+stderr | tests/config.test.ts > loadConfig — провайдеры > включает GigaChat и читает его настройки
+stderr | tests/config.test.ts > loadConfig — провайдеры > по умолчанию указывает на встроенный сертификат Минцифры
+[config] LLM_PROVIDER=gigachat, но ключ не задан. Добавьте GIGACHAT_AUTH_KEY или пару GIGACHAT_CLIENT_ID + GIGACHAT_CLIENT_SECRET в server/.env (в чат и в код их вставлять не нужно).
+stderr | tests/config.test.ts > loadConfig — провайдеры > не подставляет ключ GigaChat в конфиг OpenAI
+ ✓ tests/config.test.ts (11 tests) 16ms
+ ✓ tests/llm.test.ts (12 tests) 28ms
+ ✓ tests/entities.test.ts (13 tests) 86ms
+ ✓ tests/gigachat.test.ts (14 tests) 225ms
+ ✓ tests/transform.test.ts (19 tests) 438ms
+ Test Files  7 passed (7)
+      Tests  77 passed (77)
+   Start at  22:39:22
+   Duration  2.06s (transform 766ms, setup 0ms, collect 2.93s, tests 814ms, environment 4ms, prepare 1.97s)
+
+$ npm run build
+
+
+
+
+
+
+vite v6.4.6 building for production...
+transforming...
+✓ 43 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   1.06 kB │ gzip:  0.61 kB
+dist/assets/index-CjCjBxy0.css   13.16 kB │ gzip:  3.16 kB
+dist/assets/index-C4idrEBJ.js   167.62 kB │ gzip: 53.93 kB
+✓ built in 942ms
