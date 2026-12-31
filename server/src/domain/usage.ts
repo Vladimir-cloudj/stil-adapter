@@ -53,3 +53,11 @@ export interface DayUsageSummary {
   totalCost: number;
   users: UserUsageSummary[];
 }
+
+/** Распределение задержек ответа LLM (в миллисекундах). */
+export interface LatencySummary {
+  samples: number;
+  p50Ms: number;
+  p95Ms: number;
+  maxMs: number;
+}

@@ -143,6 +143,15 @@ describe('команды VK-бота', () => {
     expect(user).toContain('Пользователь Max');
   });
 
+  it('показывает p95 задержки в /stats', () => {
+    const { send } = setup();
+    send(42, '/auth test-password');
+
+    const stats = send(42, '/stats');
+    expect(stats).toContain('p95 20 мс');
+    expect(stats).toContain('медиана 10 мс');
+  });
+
   it('закрывает доступ по /logout', () => {
     const { send } = setup();
 

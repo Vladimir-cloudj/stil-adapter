@@ -5,18 +5,28 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
-## [Unreleased]
+## [2.0.0] - 2026-12-31
 
 ### Added
+- p95, медиана и максимум задержки ответа LLM в VK-команде `/stats`
+- Docker: многоэтапный `Dockerfile` (непривилегированный пользователь, healthcheck, том `/data`) и `.dockerignore`
+- `LICENSE` (MIT), `.editorconfig`, поле `license` в `package.json`
 - Гостевой режим: кнопка «Попробовать без регистрации» с лимитом 5 запросов и mock-провайдером
 - AI-REVIEW-LOG.md: журнал 10 кейсов ревью кода, сгенерированного AI
 - CHANGELOG.md: этот файл
 
 ### Changed
+- Счётчики лимита и статистика токенов сохраняются в JSON-файлы (`LIMIT_FILE`, `USAGE_FILE`) и переживают рестарт
 - README.md: сокращён с 545 до ~100 строк, добавлена демо-ссылка и схема архитектуры
 - package.json: puppeteer-core перенесён из dependencies в devDependencies
 
 ### Security
+- Добавлена проверка утечек секретов `npm run check:secrets` (локально и в CI)
+- `server/.env` на alwaysdata получает права `600`; `.env.example` очищен от локальных путей и устаревших инструкций
+- Защита от промпт-инъекций: недоверенный ввод в тегах со случайным nonce, лимит длины ответа LLM
+- Добавлены Content-Security-Policy и HSTS (в production)
+- TTL пользовательского JWT сокращён с 12 до 1 часа (`JWT_EXPIRES_IN`, рекомендуется 1–2 ч)
+- Самостоятельная регистрация закрыта по умолчанию (`REGISTRATION_ENABLED=false`, опциональный `REGISTRATION_INVITE_CODE`)
 - Fail-fast JWT secret: в production без JWT_SECRET приложение не стартует
 - Rate limiting: 10 попыток логина/15 мин, 5 регистраций/час, общий лимит 100 запросов/15 мин
 - Trust proxy: корректная работа за прокси хостинга

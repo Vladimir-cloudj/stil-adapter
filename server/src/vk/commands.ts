@@ -1,5 +1,10 @@
 import type { VkConfig } from '../config';
-import type { DayUsageSummary, UsageEvent, UserUsageSummary } from '../domain/usage';
+import type {
+  DayUsageSummary,
+  LatencySummary,
+  UsageEvent,
+  UserUsageSummary,
+} from '../domain/usage';
 import type { UsageStore } from '../usage/usageStore';
 
 import type { VkAuth } from './auth';
@@ -35,7 +40,7 @@ const HELP = [
   '/logout — закрыть доступ',
   '/help — эта справка',
   '',
-  'Показываю только логин, время и токены.',
+  'Показываю только логин, время, токены и задержку ответа.',
 ].join('\n');
 
 const COMMAND_ALIASES: Record<string, string> = {
@@ -127,8 +132,14 @@ export function commandNameForLog(text: string): string {
   return parsed ? parsed.name : 'empty';
 }
 
+function formatLatency(latency: LatencySummary | null): string {
+  if (!latency) return 'Задержка ответа: нет данных';
+  return `Задержка ответа: p95 ${latency.p95Ms} мс, медиана ${latency.p50Ms} мс, максимум ${latency.maxMs} мс`;
+}
+
 function formatStats(
   summary: DayUsageSummary,
+  latency: LatencySummary | null,
   now: Date,
   timeZone: string,
 ): string {
@@ -150,6 +161,7 @@ function formatStats(
       `Всего: ${summary.requests} ${pluralRequests(summary.requests)}, ${formatNumber(
         summary.totalTokens,
       )} токенов`,
+      formatLatency(latency),
       '',
       ...lines,
     ].join('\n'),
@@ -271,7 +283,7 @@ export function createCommandHandler(
       }
 
       if (parsed.name === 'stats') {
-        return formatStats(usageStore.today(), now, timeZone);
+        return formatStats(usageStore.today(), usageStore.latencyForDay(), now, timeZone);
       }
 
       if (parsed.name === 'last') {
