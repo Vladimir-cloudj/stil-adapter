@@ -101,19 +101,21 @@ export function LoginScreen({
         </button>
       </form>
 
-      {registrationEnabled && (
-        <button type="button" className="btn btn--text btn--block login__switch" onClick={onRegister}>
-          Зарегистрироваться
+      <div className="login__actions">
+        <button
+          type="button"
+          className="btn btn--secondary btn--block"
+          onClick={() => void onGuest()}
+        >
+          Попробовать без регистрации
         </button>
-      )}
 
-      <button
-        type="button"
-        className="btn btn--secondary btn--block"
-        onClick={() => void onGuest()}
-      >
-        Попробовать без регистрации
-      </button>
+        {registrationEnabled && (
+          <button type="button" className="btn btn--text btn--block" onClick={onRegister}>
+            Зарегистрироваться
+          </button>
+        )}
+      </div>
 
       <p className="hint login__hint">
         Тестовые пользователи: Max, Medium, Hard

@@ -1,4 +1,4 @@
-export type Preset = 'friends' | 'boss' | 'social' | 'diary';
+export type Preset = 'friends' | 'boss' | 'social';
 export type Tone = 'friendly' | 'neutral' | 'strict';
 export type LengthMode = 'shorter' | 'same' | 'longer';
 export type FactsMode = 'preserve' | 'reformat';

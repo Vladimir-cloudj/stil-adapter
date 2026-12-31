@@ -153,9 +153,11 @@ export function RegisterScreen({
         </button>
       </form>
 
-      <button type="button" className="btn btn--text btn--block login__switch" onClick={onBackToLogin}>
-        Уже есть аккаунт? Войти
-      </button>
+      <div className="login__actions">
+        <button type="button" className="btn btn--text btn--block" onClick={onBackToLogin}>
+          Уже есть аккаунт? Войти
+        </button>
+      </div>
 
       <p className="hint login__hint">
         Логин: 3–32 символа, без пробелов.

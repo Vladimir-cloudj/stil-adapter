@@ -4,7 +4,6 @@ export type IconName =
   | 'users'
   | 'briefcase'
   | 'heart'
-  | 'book'
   | 'sun'
   | 'moon'
   | 'copy'
@@ -42,13 +41,6 @@ const PATHS: Record<IconName, ReactElement> = {
   ),
   heart: (
     <path d="M20.4 5.6a5 5 0 0 0-7.1 0L12 6.9l-1.3-1.3a5 5 0 1 0-7.1 7.1L12 21l8.4-8.3a5 5 0 0 0 0-7.1Z" />
-  ),
-  book: (
-    <>
-      <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16.5H6.5A2.5 2.5 0 0 0 4 22V5.5Z" />
-      <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-      <path d="M8 7h8" />
-    </>
   ),
   sun: (
     <>

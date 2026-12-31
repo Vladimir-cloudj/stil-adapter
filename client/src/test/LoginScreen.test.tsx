@@ -65,6 +65,22 @@ describe('LoginScreen', () => {
     expect(onGuest).toHaveBeenCalledTimes(1);
   });
 
+  it('размещает гостевую и регистрационную кнопки в общем блоке действий', () => {
+    render(
+      <LoginScreen
+        onLogin={vi.fn()}
+        onRegister={vi.fn()}
+        onGuest={vi.fn()}
+        registrationEnabled
+      />,
+    );
+
+    const actions = document.querySelector('.login__actions');
+    expect(actions).not.toBeNull();
+    expect(actions).toContainElement(screen.getByRole('button', { name: /попробовать без регистрации/i }));
+    expect(actions).toContainElement(screen.getByRole('button', { name: /зарегистрироваться/i }));
+  });
+
   it('отображает notice когда он передан', () => {
     const onLogin = vi.fn();
     const onRegister = vi.fn();

@@ -26,7 +26,7 @@ export interface TransformRouterDeps {
 
 const transformSchema = z.object({
   text: z.string().max(5000),
-  preset: z.enum(['friends', 'boss', 'social', 'diary']),
+  preset: z.enum(['friends', 'boss', 'social']),
   tone: z.enum(['friendly', 'neutral', 'strict']),
   lengthMode: z.enum(['shorter', 'same', 'longer']),
   formality: z.number().int().min(0).max(100),

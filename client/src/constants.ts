@@ -8,7 +8,6 @@ export const PRESET_OPTIONS: Array<{ id: Preset; label: string; icon: IconName }
   { id: 'friends', label: 'Друзьям', icon: 'users' },
   { id: 'boss', label: 'Начальству / официальный', icon: 'briefcase' },
   { id: 'social', label: 'Соцсети', icon: 'heart' },
-  { id: 'diary', label: 'Дневник', icon: 'book' },
 ];
 
 export const TONE_OPTIONS: Array<{ id: Tone; label: string }> = [

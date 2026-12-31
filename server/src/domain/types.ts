@@ -1,6 +1,6 @@
 /** Доменные типы, общие для API и LLM-адаптера. */
 
-export type Preset = 'friends' | 'boss' | 'social' | 'diary';
+export type Preset = 'friends' | 'boss' | 'social';
 
 export type Tone = 'friendly' | 'neutral' | 'strict';
 
@@ -48,7 +48,7 @@ export interface LimitStatus {
   resetAt: string;
 }
 
-export const PRESETS: Preset[] = ['friends', 'boss', 'social', 'diary'];
+export const PRESETS: Preset[] = ['friends', 'boss', 'social'];
 export const TONES: Tone[] = ['friendly', 'neutral', 'strict'];
 export const LENGTH_MODES: LengthMode[] = ['shorter', 'same', 'longer'];
 export const FACTS_MODES: FactsMode[] = ['preserve', 'reformat'];

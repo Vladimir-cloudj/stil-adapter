@@ -146,7 +146,7 @@
 | Поле | Значения |
 |------|----------|
 | `text` | 1–60 слов (иначе `400`) |
-| `preset` | `friends` \| `boss` \| `social` \| `diary` |
+| `preset` | `friends` \| `boss` \| `social` |
 | `tone` | `friendly` \| `neutral` \| `strict` |
 | `lengthMode` | `shorter` \| `same` \| `longer` |
 | `formality` | целое 0–100 |

@@ -115,10 +115,10 @@ describe('mock-провайдер', () => {
 
   it('учитывает пресет', () => {
     const [bossVariant] = mockVariants(input({ preset: 'boss' }));
-    const [diaryVariant] = mockVariants(input({ preset: 'diary' }));
+    const [socialVariant] = mockVariants(input({ preset: 'social' }));
 
     expect(bossVariant).toContain('Добрый день');
-    expect(diaryVariant).toContain('Сегодня');
+    expect(socialVariant).toContain('✨');
   });
 
   it('не дублирует приветствие, если оно уже есть в тексте', () => {
@@ -132,7 +132,7 @@ describe('mock-провайдер', () => {
   });
 
   it('два варианта различаются для всех пресетов, тонов и режимов длины', () => {
-    const presets = ['friends', 'boss', 'social', 'diary'] as const;
+    const presets = ['friends', 'boss', 'social'] as const;
     const tones = ['friendly', 'neutral', 'strict'] as const;
     const lengths = ['shorter', 'same', 'longer'] as const;
 

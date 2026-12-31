@@ -92,29 +92,18 @@ function buildParts(input: GenerationInput): VariantParts {
     };
   }
 
-  if (preset === 'social') {
-    if (shorter) {
-      return {
-        first: `${withPeriod(core)}${strict ? '' : ' 🔥'}`,
-        second: strict ? `${withPeriod(core)} Важно.` : `${withPeriod(core)} Вот так!`,
-      };
-    }
-    const emoji = strict ? '' : ' ✨';
-    const extra = longer ? ' Подробнее расскажу в комментариях.' : '';
+  // social
+  if (shorter) {
     return {
-      first: `${withPeriod(core)}${emoji}${extra}`,
-      second: `${withPeriod(core)}.\n\n${strict ? 'Как у вас?' : 'А как у вас? 👀'}`,
+      first: `${withPeriod(core)}${strict ? '' : ' 🔥'}`,
+      second: strict ? `${withPeriod(core)} Важно.` : `${withPeriod(core)} Вот так!`,
     };
   }
-
-  // diary
-  if (shorter) {
-    return { first: withPeriod(core), second: `${withPeriod(core)} Запомню.` };
-  }
-  const extra = longer ? ' Надо это обдумать.' : '';
+  const emoji = strict ? '' : ' ✨';
+  const extra = longer ? ' Подробнее расскажу в комментариях.' : '';
   return {
-    first: `Сегодня: ${withPeriod(core)}${extra}`,
-    second: `${withPeriod(core)} ${strict ? 'Запомню.' : 'Надо это запомнить.'}`,
+    first: `${withPeriod(core)}${emoji}${extra}`,
+    second: `${withPeriod(core)}.\n\n${strict ? 'Как у вас?' : 'А как у вас? 👀'}`,
   };
 }
 

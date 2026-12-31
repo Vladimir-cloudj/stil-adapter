@@ -98,6 +98,19 @@ describe('POST /api/transform — валидация', () => {
     expect(response.status).toBe(400);
     expect(response.body.error).toBe('validation');
   });
+
+  it('удалённый пресет «дневник» отклоняется', async () => {
+    const { app } = buildTestApp({ llm: new FakeLlm((input) => [input.text, input.text]) });
+    const token = await login(app);
+
+    const response = await request(app)
+      .post('/api/transform')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ ...transformPayload(), preset: 'diary' });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error).toBe('validation');
+  });
 });
 
 describe('POST /api/transform — успешный сценарий', () => {
