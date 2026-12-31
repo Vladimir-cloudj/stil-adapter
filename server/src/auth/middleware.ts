@@ -7,6 +7,7 @@ declare global {
   namespace Express {
     interface Request {
       user?: string;
+      requestId?: string;
     }
   }
 }
@@ -20,6 +21,8 @@ export function createAuthMiddleware(secret: string) {
       res.status(401).json({ error: 'unauthorized', message: 'Требуется авторизация' });
       return;
     }
+
+    // Гостевой токен — обычный подписанный JWT с именем guest:<uuid>.
     const payload = verifyToken(token, secret);
     if (!payload) {
       res.status(401).json({ error: 'unauthorized', message: 'Сессия истекла, войдите снова' });

@@ -29,7 +29,7 @@ const app = createApp({
   staticDir,
 });
 
-app.listen(config.port, host, () => {
+const server = app.listen(config.port, host, () => {
   consoleLogger.info('server_started', {
     port: config.port,
     host: host ?? 'all-interfaces',
@@ -48,3 +48,41 @@ const vkBot = createVkBot({
 });
 
 vkBot.start();
+
+// Graceful shutdown
+let isShuttingDown = false;
+
+async function gracefulShutdown(signal: string) {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+
+  consoleLogger.info('graceful_shutdown_started', { signal });
+
+  // Принудительный exit по таймауту
+  const forceExit = setTimeout(() => {
+    consoleLogger.error('graceful_shutdown_timeout');
+    process.exit(1);
+  }, 10000);
+
+  try {
+    // Остановить VK-бота
+    vkBot.stop();
+
+    // Закрыть HTTP-сервер
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+
+    clearTimeout(forceExit);
+    consoleLogger.info('graceful_shutdown_completed');
+    process.exit(0);
+  } catch (error) {
+    consoleLogger.error('graceful_shutdown_error', {
+      error: error instanceof Error ? error.message : 'unknown',
+    });
+    process.exit(1);
+  }
+}
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));

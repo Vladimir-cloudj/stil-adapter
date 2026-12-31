@@ -1,5 +1,6 @@
 import type {
   DayUsageSummary,
+  TokenCost,
   TokenUsage,
   UsageEvent,
   UserUsageSummary,
@@ -20,6 +21,7 @@ interface DailyUser {
   username: string;
   requests: number;
   totalTokens: number;
+  totalCost: number;
   lastAt: string;
 }
 
@@ -33,6 +35,41 @@ export interface UsageStoreOptions {
 
 const DEFAULT_TIME_ZONE = 'Europe/Moscow';
 const DEFAULT_MAX_EVENTS = 1000;
+
+/** Цены на токены в рублях (December 2026). */
+const TOKEN_PRICES_RUB = {
+  // GigaChat (физлицо, тариф 500₽/мес за 2M токенов ≈ 0.25₽/1K токенов)
+  gigachat: {
+    prompt: 0.00025, // 0.25₽ за 1000 токенов
+    completion: 0.00025,
+  },
+  // OpenAI gpt-4o-mini (~$0.15/1M input, $0.60/1M output ≈ 14₽/1M)
+  openai: {
+    prompt: 0.000014, // 0.014₽ за 1000 токенов
+    completion: 0.000056, // 0.056₽ за 1000 токенов
+  },
+  // Mock — бесплатно
+  mock: {
+    prompt: 0,
+    completion: 0,
+  },
+} as const;
+
+/** Рассчитать стоимость токенов в рублях. */
+export function calculateTokenCost(
+  usage: TokenUsage,
+  provider: string,
+): TokenCost {
+  const prices = TOKEN_PRICES_RUB[provider as keyof typeof TOKEN_PRICES_RUB] ?? TOKEN_PRICES_RUB.mock;
+  const promptRub = usage.promptTokens * prices.prompt;
+  const completionRub = usage.completionTokens * prices.completion;
+  return {
+    promptRub: Math.round(promptRub * 100) / 100, // округление до копеек
+    completionRub: Math.round(completionRub * 100) / 100,
+    totalRub: Math.round((promptRub + completionRub) * 100) / 100,
+    currency: 'RUB',
+  };
+}
 
 /**
  * Статистика запросов приложения.
@@ -86,16 +123,20 @@ export class UsageStore {
     }
 
     const existing = users.get(key);
+    const cost = calculateTokenCost(input.usage, input.provider);
+    
     if (existing) {
       existing.username = input.username;
       existing.requests += 1;
       existing.totalTokens += input.usage.totalTokens;
+      existing.totalCost += cost.totalRub;
       existing.lastAt = atIso;
     } else {
       users.set(key, {
         username: input.username,
         requests: 1,
         totalTokens: input.usage.totalTokens,
+        totalCost: cost.totalRub,
         lastAt: atIso,
       });
     }
@@ -111,6 +152,7 @@ export class UsageStore {
       provider: input.provider,
       preset: input.preset,
       durationMs: input.durationMs,
+      cost,
     };
 
     this.events.push(event);
@@ -135,6 +177,7 @@ export class UsageStore {
           username: entry.username,
           requests: entry.requests,
           totalTokens: entry.totalTokens,
+          totalCost: Math.round(entry.totalCost * 100) / 100,
           lastAt: entry.lastAt,
         }))
       : [];
@@ -147,6 +190,7 @@ export class UsageStore {
       dayKey: day,
       requests: list.reduce((total, entry) => total + entry.requests, 0),
       totalTokens: list.reduce((total, entry) => total + entry.totalTokens, 0),
+      totalCost: Math.round(list.reduce((total, entry) => total + entry.totalCost, 0) * 100) / 100,
       users: list,
     };
   }
@@ -164,6 +208,7 @@ export class UsageStore {
       username: entry.username,
       requests: entry.requests,
       totalTokens: entry.totalTokens,
+      totalCost: Math.round(entry.totalCost * 100) / 100,
       lastAt: entry.lastAt,
     };
   }

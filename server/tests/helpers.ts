@@ -24,6 +24,7 @@ export function makeConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     jwtSecret: 'test-secret',
     jwtExpiresIn: '1h',
     dailyLimit: 3,
+    guestDailyLimit: 5,
     maxWords: 60,
     usersFile: '',
     llm: {
@@ -62,6 +63,7 @@ export function makeConfig(overrides: Partial<AppConfig> = {}): AppConfig {
       timeZone: 'Europe/Moscow',
     },
     testUsers: [{ username: 'Max', password: 'Max12345' }],
+    disableRateLimit: true, // Отключаем rate limit в тестах
     ...overrides,
   };
 }

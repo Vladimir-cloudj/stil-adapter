@@ -1,6 +1,8 @@
-import { Router } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
+import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 
+import { createGuestToken, isGuestUsername } from '../auth/guest';
 import { createAuthMiddleware } from '../auth/middleware';
 import { signToken } from '../auth/jwt';
 import { UsernameTakenError, type UserDirectory } from '../auth/users';
@@ -37,7 +39,51 @@ const registerSchema = z.object({
 export function createAuthRouter({ config, users, limitStore }: AuthRouterDeps): Router {
   const router = Router();
 
-  router.post('/register', async (req, res) => {
+  // Rate limiters для защиты от перебора (отключаются в тестах)
+  const bypassLimiter = (_req: Request, _res: Response, next: NextFunction) => next();
+
+  const loginLimiter = config.disableRateLimit
+    ? bypassLimiter
+    : rateLimit({
+        windowMs: 15 * 60 * 1000, // 15 минут
+        max: 10,
+        message: { error: 'too_many_requests', message: 'Слишком много попыток входа. Попробуйте позже.' },
+        skipSuccessfulRequests: true, // успешные логины не считаются
+        standardHeaders: true,
+        legacyHeaders: false,
+      });
+
+  const registerLimiter = config.disableRateLimit
+    ? bypassLimiter
+    : rateLimit({
+        windowMs: 60 * 60 * 1000, // 1 час
+        max: 5,
+        message: { error: 'too_many_requests', message: 'Слишком много попыток регистрации. Попробуйте позже.' },
+        standardHeaders: true,
+        legacyHeaders: false,
+      });
+
+  // Гостевые сессии: ограничиваем выдачу токенов с одного IP.
+  const guestLimiter = config.disableRateLimit
+    ? bypassLimiter
+    : rateLimit({
+        windowMs: 60 * 60 * 1000, // 1 час
+        max: 10,
+        message: { error: 'too_many_requests', message: 'Слишком много гостевых сессий. Попробуйте позже.' },
+        standardHeaders: true,
+        legacyHeaders: false,
+      });
+
+  router.post('/guest', guestLimiter, (_req, res) => {
+    const { token, username } = createGuestToken(config.jwtSecret);
+    res.json({
+      token,
+      user: { username: 'Гость' },
+      limit: limitStore.status(username, config.guestDailyLimit),
+    });
+  });
+
+  router.post('/register', registerLimiter, async (req, res) => {
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -59,7 +105,7 @@ export function createAuthRouter({ config, users, limitStore }: AuthRouterDeps):
     }
   });
 
-  router.post('/login', async (req, res) => {
+  router.post('/login', loginLimiter, async (req, res) => {
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'validation', message: 'Введите логин и пароль' });
@@ -84,9 +130,12 @@ export function createAuthRouter({ config, users, limitStore }: AuthRouterDeps):
 
   router.get('/me', requireAuth, (req, res) => {
     const username = req.user as string;
+    const guest = isGuestUsername(username);
     res.json({
-      user: { username },
-      limit: limitStore.status(username),
+      user: { username: guest ? 'Гость' : username },
+      limit: guest
+        ? limitStore.status(username, config.guestDailyLimit)
+        : limitStore.status(username),
     });
   });
 

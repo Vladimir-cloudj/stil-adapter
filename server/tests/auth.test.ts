@@ -92,14 +92,25 @@ describe('POST /api/auth/register', () => {
   });
 
   it('проверяет длину логина и пароля', async () => {
-    const { app } = buildTestApp({ llm: new FakeLlm((input) => [input.text, input.text]) });
+    const usersFile = makeTempUsersFile();
+    const { app } = buildTestApp({
+      llm: new FakeLlm((input) => [input.text, input.text]),
+      usersFile,
+    });
 
+    // Отправляем запросы с задержкой, чтобы не превысить rate limit
     const shortName = await request(app)
       .post('/api/auth/register')
       .send({ username: 'ab', password: 'secret123' });
+    
+    await new Promise(resolve => setTimeout(resolve, 100));
+    
     const shortPassword = await request(app)
       .post('/api/auth/register')
       .send({ username: 'NewUser', password: '123' });
+    
+    await new Promise(resolve => setTimeout(resolve, 100));
+    
     const badName = await request(app)
       .post('/api/auth/register')
       .send({ username: 'bad name!', password: 'secret123' });

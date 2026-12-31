@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 
 import dotenv from 'dotenv';
@@ -68,6 +69,8 @@ export interface AppConfig {
   jwtSecret: string;
   jwtExpiresIn: string;
   dailyLimit: number;
+  /** Суточный лимит преобразований для гостя (у каждого гостя свой счётчик). */
+  guestDailyLimit: number;
   maxWords: number;
   /** JSON-файл с зарегистрированными пользователями. */
   usersFile: string;
@@ -75,6 +78,8 @@ export interface AppConfig {
   gigachat: GigaChatConfig;
   vk: VkConfig;
   testUsers: TestUserConfig[];
+  /** Отключить rate limiting (только для тестов). */
+  disableRateLimit?: boolean;
 }
 
 function readInt(value: string | undefined, fallback: number): number {
@@ -146,8 +151,6 @@ function resolveGigaChatAuthKey(env: NodeJS.ProcessEnv): string {
   return '';
 }
 
-const DEV_JWT_SECRET = 'dev-only-secret-change-me';
-
 /** Путь к сертификату по умолчанию: server/certs/... (работает и в src, и в dist). */
 function defaultCaCertPath(): string {
   return path.resolve(__dirname, '../certs/russian_trusted_root_ca.crt');
@@ -164,7 +167,24 @@ function defaultUsersFile(): string {
  */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const provider = readProvider(env);
-  const jwtSecret = env.JWT_SECRET?.trim() || DEV_JWT_SECRET;
+  const isProduction = env.NODE_ENV === 'production';
+
+  // Fail-fast: в production JWT_SECRET обязателен.
+  const envSecret = env.JWT_SECRET?.trim();
+  if (isProduction && !envSecret) {
+    throw new Error(
+      'JWT_SECRET не задан. В production это обязательная переменная окружения. ' +
+        'Сгенерируйте секрет: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"',
+    );
+  }
+
+  // В dev без JWT_SECRET генерируем случайный секрет: сессии живут до рестарта.
+  const jwtSecret = envSecret ?? randomBytes(32).toString('hex');
+  if (!envSecret) {
+    console.warn(
+      '[config] JWT_SECRET не задан — сгенерирован случайный секрет. Сессии сбросятся после рестарта.',
+    );
+  }
 
   if (provider === 'openai' && !env.LLM_API_KEY?.trim()) {
     // Не бросаем исключение: приложение запускается, а ошибку видно в UI и логах.
@@ -177,10 +197,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
         'в server/.env (в чат и в код их вставлять не нужно).',
     );
   }
-  if (jwtSecret === DEV_JWT_SECRET) {
-    console.warn('[config] JWT_SECRET не задан — используется dev-значение. Задайте секрет в .env');
-  }
-
   const vkToken = env.VK_GROUP_TOKEN?.trim() ?? '';
   const vkGroupId = readGroupId(env.VK_GROUP_ID);
   const vkAdminUserIds = readIdList(env.VK_ADMIN_USER_IDS);
@@ -212,6 +228,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     jwtSecret,
     jwtExpiresIn: env.JWT_EXPIRES_IN?.trim() || '12h',
     dailyLimit: readInt(env.DAILY_LIMIT, 50),
+    guestDailyLimit: Math.max(1, readInt(env.GUEST_DAILY_LIMIT, 5)),
     maxWords: readInt(env.MAX_WORDS, 60),
     usersFile: env.USERS_FILE?.trim() ? path.resolve(env.USERS_FILE.trim()) : defaultUsersFile(),
     llm: {

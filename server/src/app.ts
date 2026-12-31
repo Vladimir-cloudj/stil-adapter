@@ -1,6 +1,8 @@
 import express, { type ErrorRequestHandler, type Express } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import rateLimit from 'express-rate-limit';
 
 import type { UserDirectory } from './auth/users';
 import type { AppConfig } from './config';
@@ -25,6 +27,15 @@ export interface AppDeps {
 export function createApp(deps: AppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  // Request-ID для каждого запроса
+  app.use((req, res, next) => {
+    const requestId = randomUUID();
+    req.requestId = requestId;
+    res.setHeader('X-Request-Id', requestId);
+    next();
+  });
 
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -32,6 +43,18 @@ export function createApp(deps: AppDeps): Express {
     res.setHeader('Referrer-Policy', 'no-referrer');
     next();
   });
+
+  // Общий rate limit для всех API-запросов
+  if (!deps.config.disableRateLimit) {
+    const apiLimiter = rateLimit({
+      windowMs: 15 * 60 * 1000, // 15 минут
+      max: 100,
+      message: { error: 'too_many_requests', message: 'Слишком много запросов' },
+      standardHeaders: true,
+      legacyHeaders: false,
+    });
+    app.use('/api', apiLimiter);
+  }
 
   // Небольшой лимит тела: тексты короткие (до 60 слов).
   app.use(express.json({ limit: '32kb' }));
@@ -63,9 +86,10 @@ export function createApp(deps: AppDeps): Express {
     });
   }
 
-  const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
+  const errorHandler: ErrorRequestHandler = (error, req, res, _next) => {
     // Не логируем тело запроса: там может быть текст пользователя.
     deps.logger.error('unhandled_error', {
+      requestId: req.requestId,
       reason: error instanceof Error ? error.name : 'unknown',
       status: (error as { status?: number }).status ?? 500,
     });

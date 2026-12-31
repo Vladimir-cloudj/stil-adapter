@@ -16,6 +16,45 @@ describe('loadConfig — провайдеры', () => {
     expect(config.gigachat.authKey).toBe('');
   });
 
+  it('production без JWT_SECRET выбрасывает ошибку', () => {
+    expect(() => loadConfig(env({ NODE_ENV: 'production' }))).toThrow('JWT_SECRET не задан');
+  });
+
+  it('production с пустым JWT_SECRET выбрасывает ошибку', () => {
+    expect(() => loadConfig(env({ NODE_ENV: 'production', JWT_SECRET: '   ' }))).toThrow(
+      'JWT_SECRET не задан',
+    );
+  });
+
+  it('production с JWT_SECRET работает', () => {
+    const config = loadConfig(env({ NODE_ENV: 'production', JWT_SECRET: 'test-secret-12345' }));
+    expect(config.jwtSecret).toBe('test-secret-12345');
+  });
+
+  it('dev без JWT_SECRET генерирует случайный секрет', () => {
+    const config1 = loadConfig(env({ NODE_ENV: 'development' }));
+    const config2 = loadConfig(env({ NODE_ENV: 'development' }));
+    expect(config1.jwtSecret).toBeTruthy();
+    expect(config1.jwtSecret).not.toBe(config2.jwtSecret); // разные случайные секреты
+  });
+
+  it('гостевой лимит по умолчанию 5 и настраивается через GUEST_DAILY_LIMIT', () => {
+    expect(loadConfig(env({})).guestDailyLimit).toBe(5);
+    expect(loadConfig(env({ GUEST_DAILY_LIMIT: '7' })).guestDailyLimit).toBe(7);
+    expect(loadConfig(env({ GUEST_DAILY_LIMIT: '0' })).guestDailyLimit).toBe(1);
+  });
+
+  it('dev с NODE_ENV из process.env не считается production', () => {
+    const originalEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const config = loadConfig(env({ NODE_ENV: 'development' }));
+      expect(config.jwtSecret).toBeTruthy();
+    } finally {
+      process.env.NODE_ENV = originalEnv;
+    }
+  });
+
   it('автоматически включает GigaChat, если ключ задан, а провайдер не указан', () => {
     const config = loadConfig(env({ GIGACHAT_AUTH_KEY: 'test-key' }));
     expect(config.llm.provider).toBe('gigachat');

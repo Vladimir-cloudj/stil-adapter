@@ -6,6 +6,7 @@ import { Icon } from '../components/Icons';
 interface LoginScreenProps {
   onLogin: (username: string, password: string) => Promise<void>;
   onRegister: () => void;
+  onGuest: () => void | Promise<void>;
   initialUsername?: string;
   notice?: string | null;
 }
@@ -13,6 +14,7 @@ interface LoginScreenProps {
 export function LoginScreen({
   onLogin,
   onRegister,
+  onGuest,
   initialUsername = '',
   notice = null,
 }: LoginScreenProps) {
@@ -99,6 +101,14 @@ export function LoginScreen({
 
       <button type="button" className="btn btn--text btn--block login__switch" onClick={onRegister}>
         Зарегистрироваться
+      </button>
+
+      <button
+        type="button"
+        className="btn btn--secondary btn--block"
+        onClick={() => void onGuest()}
+      >
+        Попробовать без регистрации
       </button>
 
       <p className="hint login__hint">

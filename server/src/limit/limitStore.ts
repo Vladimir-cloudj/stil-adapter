@@ -44,14 +44,18 @@ export class LimitStore {
     return existing;
   }
 
-  status(username: string): LimitStatus {
+  /**
+   * Статус лимита пользователя. Для гостей можно передать отдельный лимит
+   * (по умолчанию используется общий dailyLimit из конструктора).
+   */
+  status(username: string, dailyLimit: number = this.dailyLimit): LimitStatus {
     const date = this.now();
     const entry = this.entryFor(username, date);
-    const used = Math.min(entry.count, this.dailyLimit);
+    const used = Math.min(entry.count, dailyLimit);
     return {
-      limit: this.dailyLimit,
+      limit: dailyLimit,
       used,
-      remaining: Math.max(0, this.dailyLimit - used),
+      remaining: Math.max(0, dailyLimit - used),
       resetAt: this.nextReset(date),
     };
   }
@@ -60,14 +64,17 @@ export class LimitStore {
    * Атомарно (в рамках одного event loop) списывает одну попытку.
    * Возвращает false, если лимит уже исчерпан.
    */
-  consume(username: string): { allowed: boolean; status: LimitStatus } {
+  consume(
+    username: string,
+    dailyLimit: number = this.dailyLimit,
+  ): { allowed: boolean; status: LimitStatus } {
     const date = this.now();
     const entry = this.entryFor(username, date);
-    if (entry.count >= this.dailyLimit) {
-      return { allowed: false, status: this.status(username) };
+    if (entry.count >= dailyLimit) {
+      return { allowed: false, status: this.status(username, dailyLimit) };
     }
     entry.count += 1;
-    return { allowed: true, status: this.status(username) };
+    return { allowed: true, status: this.status(username, dailyLimit) };
   }
 
   /**

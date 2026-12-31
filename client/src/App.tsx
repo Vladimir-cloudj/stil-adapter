@@ -35,6 +35,7 @@ export default function App() {
   const [result, setResult] = useState<TransformResponse | null>(null);
   const [limitInfo, setLimitInfo] = useState<LimitStatus | null>(null);
   const [demoMode, setDemoMode] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     applyTheme(theme);
@@ -117,8 +118,28 @@ export default function App() {
     setAuthView('login');
   }
 
+  async function handleGuest() {
+    // Гостевая сессия: сервер выдаёт отдельный токен, лимит и mock-провайдер.
+    try {
+      const response = await api.guest();
+      storeToken(response.token);
+      setToken(response.token);
+      setUser(response.user);
+      setLimit(response.limit);
+      setScreen('setup');
+      setAuthNotice(null);
+    } catch (caught) {
+      setAuthNotice(
+        caught instanceof Error
+          ? caught.message
+          : 'Не удалось запустить гостевой режим. Попробуйте ещё раз.',
+      );
+    }
+  }
+
   const runTransform = useCallback(async () => {
-    if (!token || !settings.preset) return;
+    if (!token || !settings.preset || isSubmitting) return;
+    setIsSubmitting(true);
     setScreen('loading');
     try {
       const response = await api.transform(token, {
@@ -149,8 +170,10 @@ export default function App() {
         }
       }
       setScreen('error');
+    } finally {
+      setIsSubmitting(false);
     }
-  }, [token, text, settings]);
+  }, [token, text, settings, isSubmitting]);
 
   function handleClearAll() {
     setText('');
@@ -196,6 +219,7 @@ export default function App() {
                   setAuthNotice(null);
                   setAuthView('register');
                 }}
+                onGuest={handleGuest}
                 initialUsername={loginPrefill}
                 notice={authNotice}
               />

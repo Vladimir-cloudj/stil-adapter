@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 
+import { isGuestUsername } from '../auth/guest';
 import { createAuthMiddleware } from '../auth/middleware';
 import type { AppConfig } from '../config';
 import type { GenerationInput } from '../domain/types';
@@ -8,6 +9,7 @@ import { extractEntities } from '../entities/extract';
 import { checkPreservation } from '../entities/preservation';
 import { LimitStore } from '../limit/limitStore';
 import { LlmProviderError, LlmTimeoutError } from '../llm/errors';
+import { createLlmClient } from '../llm';
 import type { LlmClient } from '../llm/provider';
 import type { Logger } from '../logger';
 import type { UsageStore } from '../usage/usageStore';
@@ -33,14 +35,24 @@ const transformSchema = z.object({
 export function createTransformRouter({ config, limitStore, usageStore, llm, logger }: TransformRouterDeps): Router {
   const router = Router();
   const requireAuth = createAuthMiddleware(config.jwtSecret);
+  // Гость всегда обслуживается mock-провайдером; клиент создаём один раз.
+  const mockLlm = createLlmClient({ ...config, llm: { ...config.llm, provider: 'mock' } });
 
   router.get('/limit', requireAuth, (req, res) => {
-    res.json({ limit: limitStore.status(req.user as string) });
+    const username = req.user as string;
+    res.json({
+      limit: isGuestUsername(username)
+        ? limitStore.status(username, config.guestDailyLimit)
+        : limitStore.status(username),
+    });
   });
 
   router.post('/transform', requireAuth, async (req, res) => {
     const username = req.user as string;
     const startedAt = Date.now();
+    const isGuest = isGuestUsername(username);
+    // undefined означает общий dailyLimit, заданный при создании LimitStore.
+    const dailyLimit = isGuest ? config.guestDailyLimit : undefined;
 
     const parsed = transformSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -64,21 +76,14 @@ export function createTransformRouter({ config, limitStore, usageStore, llm, log
       return;
     }
 
-    // Сначала проверяем лимит, затем списываем попытку до вызова LLM.
-    const before = limitStore.status(username);
-    if (before.remaining <= 0) {
-      res.status(429).json({
-        error: 'limit_exceeded',
-        message: 'Лимит преобразований на сегодня исчерпан',
-        limit: before,
-      });
-      return;
-    }
-    const consumed = limitStore.consume(username);
+    // Списываем попытку до вызова LLM; при ошибке провайдера вернём её в catch.
+    const consumed = limitStore.consume(username, dailyLimit);
     if (!consumed.allowed) {
       res.status(429).json({
         error: 'limit_exceeded',
-        message: 'Лимит преобразований на сегодня исчерпан',
+        message: isGuest
+          ? 'Гостевой лимит на сегодня исчерпан'
+          : 'Лимит преобразований на сегодня исчерпан',
         limit: consumed.status,
       });
       return;
@@ -96,7 +101,7 @@ export function createTransformRouter({ config, limitStore, usageStore, llm, log
     };
 
     try {
-      const result = await llm.generate(input);
+      const result = isGuest ? await mockLlm.generate(input) : await llm.generate(input);
       const rawVariants = result.variants;
       if (rawVariants.length < 2) {
         throw new LlmProviderError('not_enough_variants');
@@ -113,12 +118,12 @@ export function createTransformRouter({ config, limitStore, usageStore, llm, log
         0,
       );
 
-      const limit = limitStore.status(username);
+      const limit = limitStore.status(username, dailyLimit);
       usageStore.record({
         username,
         at: new Date(startedAt),
         usage: result.usage,
-        provider: llm.name,
+        provider: isGuest ? mockLlm.name : llm.name,
         preset,
         durationMs: Date.now() - startedAt,
       });
@@ -143,7 +148,7 @@ export function createTransformRouter({ config, limitStore, usageStore, llm, log
     } catch (error) {
       // Техническая ошибка не должна списывать попытку (ТЗ п. 12.2).
       limitStore.refund(username);
-      const limit = limitStore.status(username);
+      const limit = limitStore.status(username, dailyLimit);
 
       if (error instanceof LlmTimeoutError) {
         logger.warn('transform_timeout', { durationMs: Date.now() - startedAt, preset });

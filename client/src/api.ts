@@ -45,14 +45,24 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   if (options.token) headers.Authorization = `Bearer ${options.token}`;
 
+  // Таймаут 15 секунд
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+
   let response: Response;
   try {
     response = await fetch(`/api${path}`, {
       method: options.method ?? 'GET',
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      signal: controller.signal,
     });
-  } catch {
+    clearTimeout(timeout);
+  } catch (error) {
+    clearTimeout(timeout);
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new ApiError(408, 'timeout', 'Превышено время ожидания ответа. Попробуйте ещё раз.');
+    }
     throw new ApiError(0, 'network', 'Не удалось связаться с сервером');
   }
 
@@ -82,6 +92,9 @@ export const api = {
   },
   login(username: string, password: string) {
     return request<LoginResponse>('/auth/login', { method: 'POST', body: { username, password } });
+  },
+  guest() {
+    return request<LoginResponse>('/auth/guest', { method: 'POST' });
   },
   me(token: string) {
     return request<MeResponse>('/auth/me', { token });
