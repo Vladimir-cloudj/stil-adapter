@@ -29,6 +29,8 @@ describe('loadConfig — провайдеры', () => {
   it('production с JWT_SECRET работает', () => {
     const config = loadConfig(env({ NODE_ENV: 'production', JWT_SECRET: 'test-secret-12345' }));
     expect(config.jwtSecret).toBe('test-secret-12345');
+    expect(config.isProduction).toBe(true);
+    expect(loadConfig(env({})).isProduction).toBe(false);
   });
 
   it('dev без JWT_SECRET генерирует случайный секрет', () => {
@@ -36,6 +38,44 @@ describe('loadConfig — провайдеры', () => {
     const config2 = loadConfig(env({ NODE_ENV: 'development' }));
     expect(config1.jwtSecret).toBeTruthy();
     expect(config1.jwtSecret).not.toBe(config2.jwtSecret); // разные случайные секреты
+  });
+
+  it('пользовательский JWT по умолчанию живёт 1 час и настраивается JWT_EXPIRES_IN', () => {
+    expect(loadConfig(env({})).jwtExpiresIn).toBe('1h');
+    expect(loadConfig(env({ JWT_EXPIRES_IN: ' 2h ' })).jwtExpiresIn).toBe('2h');
+  });
+
+  it('регистрация по умолчанию закрыта, включается REGISTRATION_ENABLED=true', () => {
+    expect(loadConfig(env({})).registrationEnabled).toBe(false);
+    expect(loadConfig(env({ REGISTRATION_ENABLED: 'false' })).registrationEnabled).toBe(false);
+    expect(loadConfig(env({ REGISTRATION_ENABLED: 'true' })).registrationEnabled).toBe(true);
+    expect(loadConfig(env({ REGISTRATION_ENABLED: 'TRUE' })).registrationEnabled).toBe(true);
+  });
+
+  it('пути к файлам состояния читаются из env и указывают в server/data по умолчанию', () => {
+    const defaults = loadConfig(env({}));
+    expect(defaults.usersFile).toMatch(/server[\\/]data[\\/]users\.json$/u);
+    expect(defaults.limitFile).toMatch(/server[\\/]data[\\/]limits\.json$/u);
+    expect(defaults.usageFile).toMatch(/server[\\/]data[\\/]usage\.json$/u);
+
+    const custom = loadConfig(
+      env({
+        USERS_FILE: 'var/users.json',
+        LIMIT_FILE: 'var/limits.json',
+        USAGE_FILE: 'var/usage.json',
+      }),
+    );
+    expect(path.isAbsolute(custom.usersFile)).toBe(true);
+    expect(custom.usersFile).toMatch(/var[\\/]users\.json$/u);
+    expect(custom.limitFile).toMatch(/var[\\/]limits\.json$/u);
+    expect(custom.usageFile).toMatch(/var[\\/]usage\.json$/u);
+  });
+
+  it('инвайт-код регистрации читается из REGISTRATION_INVITE_CODE', () => {
+    expect(loadConfig(env({})).registrationInviteCode).toBe('');
+    expect(loadConfig(env({ REGISTRATION_INVITE_CODE: ' secret ' })).registrationInviteCode).toBe(
+      'secret',
+    );
   });
 
   it('гостевой лимит по умолчанию 5 и настраивается через GUEST_DAILY_LIMIT', () => {

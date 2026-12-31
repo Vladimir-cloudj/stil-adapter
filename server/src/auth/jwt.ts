@@ -4,7 +4,7 @@ export interface TokenPayload {
   sub: string;
 }
 
-/** JWT выбран вместо серверных сессий: не нужен store сессий, токен живёт 12 часов. */
+/** JWT выбран вместо серверных сессий: не нужен store сессий, токен живёт 1 час (JWT_EXPIRES_IN). */
 export function signToken(username: string, secret: string, expiresIn: string): string {
   return jwt.sign({ sub: username } satisfies TokenPayload, secret, {
     expiresIn: expiresIn as jwt.SignOptions['expiresIn'],

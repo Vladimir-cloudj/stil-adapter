@@ -4,14 +4,20 @@ import { ApiError } from '../api';
 import { Icon } from '../components/Icons';
 
 interface RegisterScreenProps {
-  onRegister: (username: string, password: string) => Promise<void>;
+  onRegister: (username: string, password: string, inviteCode?: string) => Promise<void>;
   onBackToLogin: () => void;
+  requiresInvite?: boolean;
 }
 
-export function RegisterScreen({ onRegister, onBackToLogin }: RegisterScreenProps) {
+export function RegisterScreen({
+  onRegister,
+  onBackToLogin,
+  requiresInvite = false,
+}: RegisterScreenProps) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
+  const [inviteCode, setInviteCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -37,10 +43,14 @@ export function RegisterScreen({ onRegister, onBackToLogin }: RegisterScreenProp
       setError('Пароли не совпадают');
       return;
     }
+    if (requiresInvite && !inviteCode.trim()) {
+      setError('Введите инвайт-код');
+      return;
+    }
 
     setSubmitting(true);
     try {
-      await onRegister(login, password);
+      await onRegister(login, password, inviteCode.trim() || undefined);
     } catch (caught) {
       if (caught instanceof ApiError) {
         setError(caught.message);
@@ -105,6 +115,22 @@ export function RegisterScreen({ onRegister, onBackToLogin }: RegisterScreenProp
           />
         </div>
 
+        {requiresInvite && (
+          <div className="field">
+            <label className="field__label" htmlFor="register-invite">
+              Инвайт-код
+            </label>
+            <input
+              id="register-invite"
+              className="input"
+              type="text"
+              autoComplete="off"
+              value={inviteCode}
+              onChange={(event) => setInviteCode(event.target.value)}
+            />
+          </div>
+        )}
+
         {error && (
           <p className="form-error" role="alert">
             <Icon name="alert" size={18} />
@@ -115,7 +141,13 @@ export function RegisterScreen({ onRegister, onBackToLogin }: RegisterScreenProp
         <button
           className="btn btn--primary btn--block"
           type="submit"
-          disabled={submitting || !username.trim() || !password || !passwordConfirm}
+          disabled={
+            submitting ||
+            !username.trim() ||
+            !password ||
+            !passwordConfirm ||
+            (requiresInvite && !inviteCode.trim())
+          }
         >
           {submitting ? 'Создаём…' : 'Зарегистрироваться'}
         </button>

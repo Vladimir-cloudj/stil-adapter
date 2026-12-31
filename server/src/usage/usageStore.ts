@@ -1,11 +1,13 @@
 import type {
   DayUsageSummary,
+  LatencySummary,
   TokenCost,
   TokenUsage,
   UsageEvent,
   UserUsageSummary,
 } from '../domain/usage';
 import type { Preset } from '../domain/types';
+import { readJsonFile, writeJsonFile } from '../storage/jsonFile';
 
 export interface RecordUsageInput {
   username: string;
@@ -29,8 +31,17 @@ export interface UsageStoreOptions {
   /** Часовой пояс для границы суток и отображения. */
   timeZone?: string;
   now?: () => Date;
-  /** Сколько последних событий держать в памяти. */
+  /** Сколько последних событий хранить (и в памяти, и в файле). */
   maxEvents?: number;
+  /** JSON-файл для статистики. Без пути данные живут только в памяти. */
+  storagePath?: string;
+}
+
+interface PersistedUsage {
+  version: 1;
+  nextId: number;
+  events: UsageEvent[];
+  daily: Record<string, Record<string, DailyUser>>;
 }
 
 const DEFAULT_TIME_ZONE = 'Europe/Moscow';
@@ -71,17 +82,127 @@ export function calculateTokenCost(
   };
 }
 
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+/** Ближайший ранг (nearest-rank) для отсортированного массива. */
+function percentile(sorted: number[], p: number): number {
+  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1));
+  return Math.round(sorted[index]);
+}
+
+/** Сводка задержек: медиана, p95 и максимум. Пустой список — null. */
+export function summarizeLatency(durations: number[]): LatencySummary | null {
+  const sorted = durations
+    .filter((value) => Number.isFinite(value) && value >= 0)
+    .sort((a, b) => a - b);
+  if (sorted.length === 0) return null;
+
+  return {
+    samples: sorted.length,
+    p50Ms: percentile(sorted, 0.5),
+    p95Ms: percentile(sorted, 0.95),
+    maxMs: Math.round(sorted[sorted.length - 1]),
+  };
+}
+
+function parseEvent(value: unknown, index: number, filePath: string): UsageEvent {
+  const event = value as Partial<UsageEvent> | null;
+  if (
+    typeof event !== 'object' ||
+    event === null ||
+    !isFiniteNumber(event.id) ||
+    typeof event.username !== 'string' ||
+    typeof event.at !== 'string' ||
+    !isFiniteNumber(event.promptTokens) ||
+    !isFiniteNumber(event.completionTokens) ||
+    !isFiniteNumber(event.totalTokens) ||
+    typeof event.estimated !== 'boolean' ||
+    typeof event.provider !== 'string' ||
+    typeof event.preset !== 'string' ||
+    !isFiniteNumber(event.durationMs)
+  ) {
+    throw new Error(`Некорректное событие №${index + 1} в файле статистики: ${filePath}`);
+  }
+
+  const result: UsageEvent = {
+    id: event.id,
+    username: event.username,
+    at: event.at,
+    promptTokens: event.promptTokens,
+    completionTokens: event.completionTokens,
+    totalTokens: event.totalTokens,
+    estimated: event.estimated,
+    provider: event.provider,
+    preset: event.preset as Preset,
+    durationMs: event.durationMs,
+  };
+
+  if (event.cost !== undefined) {
+    const cost = event.cost as Partial<TokenCost> | null;
+    if (
+      typeof cost !== 'object' ||
+      cost === null ||
+      !isFiniteNumber(cost.promptRub) ||
+      !isFiniteNumber(cost.completionRub) ||
+      !isFiniteNumber(cost.totalRub) ||
+      cost.currency !== 'RUB'
+    ) {
+      throw new Error(`Некорректная стоимость события №${index + 1} в файле статистики: ${filePath}`);
+    }
+    result.cost = {
+      promptRub: cost.promptRub,
+      completionRub: cost.completionRub,
+      totalRub: cost.totalRub,
+      currency: cost.currency,
+    };
+  }
+
+  return result;
+}
+
+function parseDailyUser(
+  value: unknown,
+  day: string,
+  key: string,
+  filePath: string,
+): DailyUser {
+  const entry = value as Partial<DailyUser> | null;
+  if (
+    typeof entry !== 'object' ||
+    entry === null ||
+    typeof entry.username !== 'string' ||
+    !isFiniteNumber(entry.requests) ||
+    !isFiniteNumber(entry.totalTokens) ||
+    !isFiniteNumber(entry.totalCost) ||
+    typeof entry.lastAt !== 'string'
+  ) {
+    throw new Error(
+      `Некорректная запись «${day}/${key}» в файле статистики: ${filePath}`,
+    );
+  }
+  return {
+    username: entry.username,
+    requests: entry.requests,
+    totalTokens: entry.totalTokens,
+    totalCost: entry.totalCost,
+    lastAt: entry.lastAt,
+  };
+}
+
 /**
  * Статистика запросов приложения.
  *
  * Хранит только метаданные: логин, время, токены. Текст пользователя,
- * промпт и сущности сюда не передаются. История живёт в памяти процесса,
- * как и счётчик лимита, и обнуляется при рестарте.
+ * промпт и сущности сюда не передаются. Если задан storagePath, история
+ * переживает рестарт процесса.
  */
 export class UsageStore {
   private readonly timeZone: string;
   private readonly now: () => Date;
   private readonly maxEvents: number;
+  private readonly storagePath?: string;
 
   private readonly events: UsageEvent[] = [];
   private readonly daily = new Map<string, Map<string, DailyUser>>();
@@ -91,6 +212,75 @@ export class UsageStore {
     this.timeZone = options.timeZone ?? DEFAULT_TIME_ZONE;
     this.now = options.now ?? (() => new Date());
     this.maxEvents = Math.max(1, options.maxEvents ?? DEFAULT_MAX_EVENTS);
+    this.storagePath = options.storagePath;
+    if (this.storagePath) this.load();
+  }
+
+  private load(): void {
+    if (!this.storagePath) return;
+
+    const parsed = readJsonFile(this.storagePath);
+    if (parsed === undefined) return;
+
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error(`Ожидался объект статистики в файле: ${this.storagePath}`);
+    }
+
+    const data = parsed as Partial<PersistedUsage>;
+    if (typeof data.nextId !== 'number' || !Number.isInteger(data.nextId) || data.nextId < 0) {
+      throw new Error(`Некорректный nextId в файле статистики: ${this.storagePath}`);
+    }
+    if (!Array.isArray(data.events)) {
+      throw new Error(`Ожидался массив events в файле статистики: ${this.storagePath}`);
+    }
+    if (!data.daily || typeof data.daily !== 'object' || Array.isArray(data.daily)) {
+      throw new Error(`Ожидался объект daily в файле статистики: ${this.storagePath}`);
+    }
+
+    for (const [index, value] of data.events.entries()) {
+      const event = parseEvent(value, index, this.storagePath);
+      this.events.push(event);
+      this.nextId = Math.max(this.nextId, event.id);
+    }
+    if (this.events.length > this.maxEvents) {
+      this.events.splice(0, this.events.length - this.maxEvents);
+    }
+    this.nextId = Math.max(this.nextId, data.nextId);
+
+    for (const [day, users] of Object.entries(data.daily)) {
+      if (!users || typeof users !== 'object' || Array.isArray(users)) {
+        throw new Error(`Некорректный день «${day}» в файле статистики: ${this.storagePath}`);
+      }
+      const restored = new Map<string, DailyUser>();
+      for (const [key, value] of Object.entries(users)) {
+        restored.set(key.toLowerCase(), parseDailyUser(value, day, key, this.storagePath));
+      }
+      this.daily.set(day, restored);
+    }
+  }
+
+  private save(): void {
+    if (!this.storagePath) return;
+
+    const daily: Record<string, Record<string, DailyUser>> = {};
+    for (const [day, users] of this.daily) {
+      daily[day] = Object.fromEntries(users);
+    }
+
+    try {
+      writeJsonFile(this.storagePath, {
+        version: 1,
+        nextId: this.nextId,
+        events: this.events,
+        daily,
+      } satisfies PersistedUsage);
+    } catch (error) {
+      // Сбой записи не должен ронять обработку запроса: в памяти данные уже есть.
+      console.error(
+        '[usage] Не удалось сохранить статистику:',
+        error instanceof Error ? error.message : error,
+      );
+    }
   }
 
   /** Ключ дня в формате YYYY-MM-DD с учётом часового пояса. */
@@ -160,6 +350,7 @@ export class UsageStore {
       this.events.splice(0, this.events.length - this.maxEvents);
     }
 
+    this.save();
     return event;
   }
 
@@ -199,6 +390,18 @@ export class UsageStore {
     return this.summaryForDay(this.dayKey());
   }
 
+  /**
+   * Задержки ответов LLM за день (по событиям, которые ещё хранятся).
+   * Нужны для p95 в /stats VK-бота; отдельно в файл не пишутся.
+   */
+  latencyForDay(day: string = this.dayKey()): LatencySummary | null {
+    return summarizeLatency(
+      this.events
+        .filter((event) => this.dayKey(new Date(event.at)) === day)
+        .map((event) => event.durationMs),
+    );
+  }
+
   userSummary(username: string, day: string = this.dayKey()): UserUsageSummary | null {
     const users = this.daily.get(day);
     if (!users) return null;
@@ -218,5 +421,6 @@ export class UsageStore {
     this.events.length = 0;
     this.daily.clear();
     this.nextId = 0;
+    this.save();
   }
 }

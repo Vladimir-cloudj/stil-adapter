@@ -1,24 +1,79 @@
 import type { LimitStatus } from '../domain/types';
+import { readJsonFile, writeJsonFile } from '../storage/jsonFile';
 
 interface UsageEntry {
   dayKey: string;
   count: number;
 }
 
+export interface LimitStoreOptions {
+  /** JSON-файл для счётчиков. Без пути данные живут только в памяти. */
+  storagePath?: string;
+}
+
 /**
  * Счётчик лимита преобразований по аккаунту.
  *
- * Хранение — в памяти процесса: тексты пользователей не сохраняются, а счётчик
- * теряется при рестарте. Для MVP и учебного проекта этого достаточно; в проде
- * заменяется на Redis/БД (см. DECISIONS.md).
+ * Хранит только логин (в нижнем регистре), дату и число попыток; тексты
+ * пользователей не сохраняются. Если задан storagePath, счётчики переживают
+ * рестарт процесса.
  */
 export class LimitStore {
   private readonly usage = new Map<string, UsageEntry>();
+  private readonly storagePath?: string;
 
   constructor(
     private readonly dailyLimit: number,
     private readonly now: () => Date = () => new Date(),
-  ) {}
+    options: LimitStoreOptions = {},
+  ) {
+    this.storagePath = options.storagePath;
+    if (this.storagePath) this.load();
+  }
+
+  private load(): void {
+    if (!this.storagePath) return;
+
+    const parsed = readJsonFile(this.storagePath);
+    if (parsed === undefined) return;
+
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error(`Ожидался объект счётчиков в файле: ${this.storagePath}`);
+    }
+
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      const entry = value as Partial<UsageEntry> | null;
+      if (
+        typeof entry !== 'object' ||
+        entry === null ||
+        typeof entry.dayKey !== 'string' ||
+        !entry.dayKey ||
+        typeof entry.count !== 'number' ||
+        !Number.isFinite(entry.count) ||
+        entry.count < 0
+      ) {
+        throw new Error(`Некорректная запись счётчика «${key}» в файле: ${this.storagePath}`);
+      }
+      this.usage.set(key.toLowerCase(), {
+        dayKey: entry.dayKey,
+        count: Math.floor(entry.count),
+      });
+    }
+  }
+
+  private save(): void {
+    if (!this.storagePath) return;
+
+    try {
+      writeJsonFile(this.storagePath, Object.fromEntries(this.usage));
+    } catch (error) {
+      // Сбой записи не должен ронять обработку запроса: в памяти счётчик уже актуален.
+      console.error(
+        '[limit] Не удалось сохранить счётчики:',
+        error instanceof Error ? error.message : error,
+      );
+    }
+  }
 
   private dayKey(date: Date): string {
     const year = date.getFullYear();
@@ -74,6 +129,7 @@ export class LimitStore {
       return { allowed: false, status: this.status(username, dailyLimit) };
     }
     entry.count += 1;
+    this.save();
     return { allowed: true, status: this.status(username, dailyLimit) };
   }
 
@@ -84,11 +140,15 @@ export class LimitStore {
   refund(username: string): void {
     const date = this.now();
     const entry = this.entryFor(username, date);
-    if (entry.count > 0) entry.count -= 1;
+    if (entry.count > 0) {
+      entry.count -= 1;
+      this.save();
+    }
   }
 
   /** Только для тестов и отладки. */
   reset(): void {
     this.usage.clear();
+    this.save();
   }
 }

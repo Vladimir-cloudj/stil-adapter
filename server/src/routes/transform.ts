@@ -10,6 +10,7 @@ import { checkPreservation } from '../entities/preservation';
 import { LimitStore } from '../limit/limitStore';
 import { LlmProviderError, LlmTimeoutError } from '../llm/errors';
 import { createLlmClient } from '../llm';
+import { isVariantWithinLimit } from '../llm/limits';
 import type { LlmClient } from '../llm/provider';
 import type { Logger } from '../logger';
 import type { UsageStore } from '../usage/usageStore';
@@ -105,6 +106,9 @@ export function createTransformRouter({ config, limitStore, usageStore, llm, log
       const rawVariants = result.variants;
       if (rawVariants.length < 2) {
         throw new LlmProviderError('not_enough_variants');
+      }
+      if (!rawVariants.slice(0, 2).every(isVariantWithinLimit)) {
+        throw new LlmProviderError('response_too_long');
       }
 
       const variants = rawVariants.slice(0, 2).map((variantText, index) => ({

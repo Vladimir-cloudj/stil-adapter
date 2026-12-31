@@ -1,3 +1,5 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
@@ -34,7 +36,15 @@ const registerSchema = z.object({
     .string({ required_error: 'Введите пароль', invalid_type_error: 'Введите пароль' })
     .min(6, 'Пароль должен быть не короче 6 символов')
     .max(128, 'Пароль слишком длинный'),
+  inviteCode: z.string().max(128).optional(),
 });
+
+/** Сравнение инвайт-кода за постоянное время (хэши уравнивают длину). */
+function inviteMatches(provided: string, expected: string): boolean {
+  const providedHash = createHash('sha256').update(provided).digest();
+  const expectedHash = createHash('sha256').update(expected).digest();
+  return timingSafeEqual(providedHash, expectedHash);
+}
 
 export function createAuthRouter({ config, users, limitStore }: AuthRouterDeps): Router {
   const router = Router();
@@ -84,6 +94,14 @@ export function createAuthRouter({ config, users, limitStore }: AuthRouterDeps):
   });
 
   router.post('/register', registerLimiter, async (req, res) => {
+    if (!config.registrationEnabled) {
+      res.status(403).json({
+        error: 'registration_disabled',
+        message: 'Самостоятельная регистрация закрыта',
+      });
+      return;
+    }
+
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -91,6 +109,18 @@ export function createAuthRouter({ config, users, limitStore }: AuthRouterDeps):
         message: parsed.error.issues[0]?.message ?? 'Проверьте логин и пароль',
       });
       return;
+    }
+
+    if (config.registrationInviteCode) {
+      const provided = parsed.data.inviteCode?.trim() ?? '';
+      if (!provided) {
+        res.status(403).json({ error: 'invite_required', message: 'Требуется инвайт-код' });
+        return;
+      }
+      if (!inviteMatches(provided, config.registrationInviteCode)) {
+        res.status(403).json({ error: 'invalid_invite', message: 'Неверный инвайт-код' });
+        return;
+      }
     }
 
     try {

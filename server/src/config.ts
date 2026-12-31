@@ -66,6 +66,8 @@ export interface VkConfig {
 
 export interface AppConfig {
   port: number;
+  /** NODE_ENV === 'production'; включает HSTS и другие прод-настройки. */
+  isProduction: boolean;
   jwtSecret: string;
   jwtExpiresIn: string;
   dailyLimit: number;
@@ -74,6 +76,14 @@ export interface AppConfig {
   maxWords: number;
   /** JSON-файл с зарегистрированными пользователями. */
   usersFile: string;
+  /** JSON-файл со счётчиками дневного лимита. */
+  limitFile: string;
+  /** JSON-файл со статистикой запросов и токенов. */
+  usageFile: string;
+  /** Разрешена ли самостоятельная регистрация (по умолчанию выключена). */
+  registrationEnabled: boolean;
+  /** Если задан — при регистрации обязателен совпадающий инвайт-код. */
+  registrationInviteCode: string;
   llm: LlmConfig;
   gigachat: GigaChatConfig;
   vk: VkConfig;
@@ -156,9 +166,15 @@ function defaultCaCertPath(): string {
   return path.resolve(__dirname, '../certs/russian_trusted_root_ca.crt');
 }
 
-/** Файл зарегистрированных пользователей: server/data/users.json (работает и в src, и в dist). */
-function defaultUsersFile(): string {
-  return path.resolve(__dirname, '../data/users.json');
+/** Файл состояния: server/data/<name> (работает и в src, и в dist). */
+function defaultDataFile(name: string): string {
+  return path.resolve(__dirname, '../data', name);
+}
+
+/** Абсолютный путь из env или путь по умолчанию в server/data. */
+function readFilePath(value: string | undefined, defaultName: string): string {
+  const trimmed = value?.trim();
+  return trimmed ? path.resolve(trimmed) : defaultDataFile(defaultName);
 }
 
 /**
@@ -225,12 +241,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   return {
     port: readInt(env.PORT, 3000),
+    isProduction,
     jwtSecret,
-    jwtExpiresIn: env.JWT_EXPIRES_IN?.trim() || '12h',
+    // Короткий TTL ограничивает время жизни украденного из localStorage токена.
+    jwtExpiresIn: env.JWT_EXPIRES_IN?.trim() || '1h',
     dailyLimit: readInt(env.DAILY_LIMIT, 50),
     guestDailyLimit: Math.max(1, readInt(env.GUEST_DAILY_LIMIT, 5)),
     maxWords: readInt(env.MAX_WORDS, 60),
-    usersFile: env.USERS_FILE?.trim() ? path.resolve(env.USERS_FILE.trim()) : defaultUsersFile(),
+    usersFile: readFilePath(env.USERS_FILE, 'users.json'),
+    limitFile: readFilePath(env.LIMIT_FILE, 'limits.json'),
+    usageFile: readFilePath(env.USAGE_FILE, 'usage.json'),
+    registrationEnabled: env.REGISTRATION_ENABLED?.trim().toLowerCase() === 'true',
+    registrationInviteCode: env.REGISTRATION_INVITE_CODE?.trim() ?? '',
     llm: {
       provider,
       baseUrl: env.LLM_BASE_URL?.trim() || 'https://api.openai.com/v1',

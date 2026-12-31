@@ -1,7 +1,25 @@
-import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
 
 import type { TokenUsage } from '../src/domain/usage';
-import { UsageStore } from '../src/usage/usageStore';
+import { summarizeLatency, UsageStore } from '../src/usage/usageStore';
+
+const tempDirs: string[] = [];
+
+function makeTempUsageFile(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'style-adapter-usage-'));
+  tempDirs.push(dir);
+  return path.join(dir, 'usage.json');
+}
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 function usage(total: number): TokenUsage {
   return {
@@ -85,5 +103,97 @@ describe('UsageStore', () => {
 
     expect(store.today().requests).toBe(0);
     expect(store.recent()).toEqual([]);
+  });
+
+  it('сохраняет статистику в файл и восстанавливает после рестарта', () => {
+    const usageFile = makeTempUsageFile();
+    const now = new Date('2026-12-04T10:00:00.000Z');
+    const first = new UsageStore({ timeZone: 'UTC', now: () => now, storagePath: usageFile });
+
+    const saved = record(first, 'Max', 100);
+    record(first, 'Max', 50);
+
+    const second = new UsageStore({
+      timeZone: 'UTC',
+      now: () => new Date('2026-12-04T12:00:00.000Z'),
+      storagePath: usageFile,
+    });
+
+    expect(second.today()).toMatchObject({ dayKey: '2026-12-04', requests: 2, totalTokens: 150 });
+    expect(second.recent()).toHaveLength(2);
+    expect(second.recent()[0].id).toBeGreaterThan(saved.id);
+    expect(second.recent()[1]).toMatchObject({ id: saved.id, username: 'Max', totalTokens: 100 });
+
+    // Новые события продолжают нумерацию, а не начинают её заново.
+    const next = record(second, 'Medium', 10);
+    expect(next.id).toBe(saved.id + 2);
+  });
+
+  it('clear сохраняет пустое состояние в файл', () => {
+    const usageFile = makeTempUsageFile();
+    const now = new Date('2026-12-04T10:00:00.000Z');
+    const store = new UsageStore({ timeZone: 'UTC', now: () => now, storagePath: usageFile });
+    record(store, 'Max', 10);
+    store.clear();
+
+    const restored = new UsageStore({ timeZone: 'UTC', now: () => now, storagePath: usageFile });
+    expect(restored.today().requests).toBe(0);
+    expect(restored.recent()).toEqual([]);
+  });
+
+  it('считает p50, p95 и максимум задержки за день', () => {
+    const now = new Date('2026-12-04T10:00:00.000Z');
+    const store = new UsageStore({ timeZone: 'UTC', now: () => now });
+    store.record({
+      username: 'Max',
+      at: now,
+      usage: usage(10),
+      provider: 'test',
+      preset: 'friends',
+      durationMs: 30,
+    });
+    store.record({
+      username: 'Max',
+      at: now,
+      usage: usage(10),
+      provider: 'test',
+      preset: 'friends',
+      durationMs: 120,
+    });
+
+    expect(store.latencyForDay('2026-12-04')).toEqual({
+      samples: 2,
+      p50Ms: 30,
+      p95Ms: 120,
+      maxMs: 120,
+    });
+    expect(store.latencyForDay('2026-12-05')).toBeNull();
+  });
+
+  it('падает с понятной ошибкой на битом файле статистики', () => {
+    const usageFile = makeTempUsageFile();
+    fs.writeFileSync(usageFile, 'не json');
+    expect(() => new UsageStore({ storagePath: usageFile })).toThrow(
+      'Не удалось прочитать JSON-файл',
+    );
+
+    fs.writeFileSync(usageFile, JSON.stringify({ version: 1, nextId: 0, events: [{}], daily: {} }));
+    expect(() => new UsageStore({ storagePath: usageFile })).toThrow('Некорректное событие №1');
+  });
+});
+
+describe('summarizeLatency', () => {
+  it('возвращает null для пустого списка', () => {
+    expect(summarizeLatency([])).toBeNull();
+  });
+
+  it('считает процентили методом ближайшего ранга', () => {
+    const durations = Array.from({ length: 20 }, (_, index) => (index + 1) * 10);
+    expect(summarizeLatency(durations)).toEqual({
+      samples: 20,
+      p50Ms: 100,
+      p95Ms: 190,
+      maxMs: 200,
+    });
   });
 });

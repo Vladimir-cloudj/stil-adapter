@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -20,6 +21,65 @@ afterEach(() => {
   for (const dir of tempDirs.splice(0)) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+describe('POST /api/auth/register — доступ', () => {
+  it('при закрытой регистрации отвечает 403 и не создаёт пользователя', async () => {
+    const usersFile = makeTempUsersFile();
+    const { app } = buildTestApp({
+      llm: new FakeLlm((input) => [input.text, input.text]),
+      usersFile,
+      registrationEnabled: false,
+    });
+
+    const response = await request(app)
+      .post('/api/auth/register')
+      .send({ username: 'Closed', password: 'secret123' });
+
+    expect(response.status).toBe(403);
+    expect(response.body.error).toBe('registration_disabled');
+    expect(fs.existsSync(usersFile)).toBe(false);
+  });
+
+  it('при включённом инвайт-коде требует его и проверяет совпадение', async () => {
+    const usersFile = makeTempUsersFile();
+    const { app } = buildTestApp({
+      llm: new FakeLlm((input) => [input.text, input.text]),
+      usersFile,
+      registrationInviteCode: 'open-sesame',
+    });
+
+    const noInvite = await request(app)
+      .post('/api/auth/register')
+      .send({ username: 'Invited', password: 'secret123' });
+    expect(noInvite.status).toBe(403);
+    expect(noInvite.body.error).toBe('invite_required');
+
+    const wrongInvite = await request(app)
+      .post('/api/auth/register')
+      .send({ username: 'Invited', password: 'secret123', inviteCode: 'wrong' });
+    expect(wrongInvite.status).toBe(403);
+    expect(wrongInvite.body.error).toBe('invalid_invite');
+
+    const ok = await request(app)
+      .post('/api/auth/register')
+      .send({ username: 'Invited', password: 'secret123', inviteCode: 'open-sesame' });
+    expect(ok.status).toBe(201);
+    expect(ok.body.user.username).toBe('Invited');
+  });
+
+  it('health сообщает, открыта ли регистрация и нужен ли инвайт, не раскрывая код', async () => {
+    const { app } = buildTestApp({
+      llm: new FakeLlm((input) => [input.text, input.text]),
+      registrationEnabled: true,
+      registrationInviteCode: 'top-secret',
+    });
+
+    const health = await request(app).get('/api/health');
+    expect(health.status).toBe(200);
+    expect(health.body.registration).toEqual({ enabled: true, requiresInvite: true });
+    expect(JSON.stringify(health.body)).not.toContain('top-secret');
+  });
 });
 
 describe('POST /api/auth/register', () => {
@@ -45,6 +105,9 @@ describe('POST /api/auth/register', () => {
     expect(login.status).toBe(200);
     expect(login.body.user.username).toBe('NewUser');
     expect(login.body.token).toBeTypeOf('string');
+
+    const payload = jwt.decode(login.body.token) as { iat: number; exp: number };
+    expect(payload.exp - payload.iat).toBe(60 * 60);
   });
 
   it('не сохраняет открытый пароль в файл', async () => {

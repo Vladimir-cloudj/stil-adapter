@@ -32,6 +32,7 @@ export interface HealthResponse {
   provider: string;
   mock: boolean;
   limits: { dailyLimit: number; maxWords: number };
+  registration: { enabled: boolean; requiresInvite: boolean };
 }
 
 interface RequestOptions {
@@ -87,8 +88,11 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 }
 
 export const api = {
-  register(username: string, password: string) {
-    return request<RegisterResponse>('/auth/register', { method: 'POST', body: { username, password } });
+  register(username: string, password: string, inviteCode?: string) {
+    return request<RegisterResponse>('/auth/register', {
+      method: 'POST',
+      body: { username, password, ...(inviteCode ? { inviteCode } : {}) },
+    });
   },
   login(username: string, password: string) {
     return request<LoginResponse>('/auth/login', { method: 'POST', body: { username, password } });

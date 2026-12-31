@@ -3,6 +3,8 @@
  * либо текст с разделителем между вариантами.
  */
 
+import { isVariantWithinLimit, MAX_RAW_RESPONSE_CHARS } from './limits';
+
 interface VariantItem {
   text?: unknown;
 }
@@ -20,7 +22,7 @@ function fromParsed(parsed: unknown): string[] {
       return '';
     })
     .map((text) => text.trim())
-    .filter(Boolean);
+    .filter(isVariantWithinLimit);
 }
 
 /**
@@ -71,6 +73,8 @@ function extractJsonObject(raw: string): string[] {
  * одного «варианта» недостаточно, приложение всегда ждёт два.
  */
 export function parseVariants(raw: string): string[] {
+  if (raw.length > MAX_RAW_RESPONSE_CHARS) return [];
+
   const withoutFence = raw
     .trim()
     .replace(/^```(?:json)?\s*/iu, '')

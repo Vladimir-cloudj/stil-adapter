@@ -7,6 +7,7 @@ interface LoginScreenProps {
   onLogin: (username: string, password: string) => Promise<void>;
   onRegister: () => void;
   onGuest: () => void | Promise<void>;
+  registrationEnabled?: boolean;
   initialUsername?: string;
   notice?: string | null;
 }
@@ -15,6 +16,7 @@ export function LoginScreen({
   onLogin,
   onRegister,
   onGuest,
+  registrationEnabled = false,
   initialUsername = '',
   notice = null,
 }: LoginScreenProps) {
@@ -99,9 +101,11 @@ export function LoginScreen({
         </button>
       </form>
 
-      <button type="button" className="btn btn--text btn--block login__switch" onClick={onRegister}>
-        Зарегистрироваться
-      </button>
+      {registrationEnabled && (
+        <button type="button" className="btn btn--text btn--block login__switch" onClick={onRegister}>
+          Зарегистрироваться
+        </button>
+      )}
 
       <button
         type="button"

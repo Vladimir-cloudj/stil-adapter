@@ -35,6 +35,10 @@ export default function App() {
   const [result, setResult] = useState<TransformResponse | null>(null);
   const [limitInfo, setLimitInfo] = useState<LimitStatus | null>(null);
   const [demoMode, setDemoMode] = useState(false);
+  const [registration, setRegistration] = useState({
+    enabled: false,
+    requiresInvite: false,
+  });
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -68,11 +72,14 @@ export default function App() {
     };
   }, []);
 
-  // Признак демо-режима (mock-провайдер) — показываем честно в интерфейсе.
+  // Признак демо-режима (mock-провайдер) и доступность регистрации.
   useEffect(() => {
     api
       .health()
-      .then((health) => setDemoMode(health.mock))
+      .then((health) => {
+        setDemoMode(health.mock);
+        setRegistration(health.registration);
+      })
       .catch(() => setDemoMode(false));
   }, []);
 
@@ -111,8 +118,8 @@ export default function App() {
     setLoginPrefill('');
   }
 
-  async function handleRegister(username: string, password: string) {
-    await api.register(username, password);
+  async function handleRegister(username: string, password: string, inviteCode?: string) {
+    await api.register(username, password, inviteCode);
     setLoginPrefill(username);
     setAuthNotice('Аккаунт создан. Теперь войдите с этим логином и паролем.');
     setAuthView('login');
@@ -220,12 +227,14 @@ export default function App() {
                   setAuthView('register');
                 }}
                 onGuest={handleGuest}
+                registrationEnabled={registration.enabled}
                 initialUsername={loginPrefill}
                 notice={authNotice}
               />
             ) : (
               <RegisterScreen
                 onRegister={handleRegister}
+                requiresInvite={registration.requiresInvite}
                 onBackToLogin={() => {
                   setAuthNotice(null);
                   setAuthView('login');

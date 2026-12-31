@@ -24,8 +24,11 @@ if [ ! -f "$ENV_FILE" ]; then
   {
     echo "NODE_ENV=production"
     echo "JWT_SECRET=$JWT_SECRET_VALUE"
-    echo "JWT_EXPIRES_IN=12h"
+    echo "JWT_EXPIRES_IN=1h"
     echo "USERS_FILE=$DATA_DIR/users.json"
+    echo "LIMIT_FILE=$DATA_DIR/limits.json"
+    echo "USAGE_FILE=$DATA_DIR/usage.json"
+    echo "REGISTRATION_ENABLED=false"
     echo "LLM_PROVIDER=mock"
     echo "VK_BOT_ENABLED=false"
     echo "DAILY_LIMIT=50"
@@ -37,6 +40,8 @@ if [ ! -f "$ENV_FILE" ]; then
 else
   echo "kept existing $ENV_FILE"
 fi
+# В файле секреты: доступ только владельцу, даже если файл уже существовал.
+chmod 600 "$ENV_FILE"
 
 # Перезапуск Node-процесса: менеджер alwaysdata поднимет его заново.
 pkill -f "$APP_DIR/server/dist/index.js" 2>/dev/null || true

@@ -11,8 +11,13 @@ import { createVkBot } from './vk/bot';
 
 const config = loadConfig();
 const users = createUserDirectory(config.testUsers, { storagePath: config.usersFile });
-const limitStore = new LimitStore(config.dailyLimit);
-const usageStore = new UsageStore({ timeZone: config.vk.timeZone });
+const limitStore = new LimitStore(config.dailyLimit, undefined, {
+  storagePath: config.limitFile || undefined,
+});
+const usageStore = new UsageStore({
+  timeZone: config.vk.timeZone,
+  storagePath: config.usageFile || undefined,
+});
 const llm = createLlmClient(config);
 const staticDir = path.resolve(__dirname, '../../client/dist');
 // alwaysdata (и другие PaaS) передают конкретный IP через IP/HOST.

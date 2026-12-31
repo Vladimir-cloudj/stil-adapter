@@ -1,7 +1,12 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { LlmProviderError, LlmTimeoutError } from '../src/llm/errors';
+import { MAX_VARIANT_CHARS } from '../src/llm/limits';
 import { buildTestApp, FakeLlm, login, transformPayload } from './helpers';
 
 describe('auth', () => {
@@ -245,6 +250,27 @@ describe('POST /api/transform — ошибки провайдера', () => {
     expect(logger.events.some((event) => event.event === 'transform_provider_error')).toBe(true);
   });
 
+  it('отклоняет слишком длинный ответ LLM и возвращает попытку', async () => {
+    const { app, logger } = buildTestApp({
+      llm: new FakeLlm(() => ['а'.repeat(MAX_VARIANT_CHARS + 1), 'Короткий вариант']),
+    });
+    const token = await login(app);
+
+    const response = await request(app)
+      .post('/api/transform')
+      .set('Authorization', `Bearer ${token}`)
+      .send(transformPayload());
+
+    expect(response.status).toBe(502);
+    expect(response.body.error).toBe('provider_error');
+    expect(response.body.limit.used).toBe(0);
+    expect(
+      logger.events.some(
+        (event) => event.event === 'transform_provider_error' && event.meta?.reason === 'response_too_long',
+      ),
+    ).toBe(true);
+  });
+
   it('один вариант от провайдера считается ошибкой', async () => {
     const { app } = buildTestApp({ llm: new FakeLlm(() => ['только один']) });
     const token = await login(app);
@@ -256,6 +282,49 @@ describe('POST /api/transform — ошибки провайдера', () => {
 
     expect(response.status).toBe(502);
     expect(response.body.limit.used).toBe(0);
+  });
+});
+
+describe('персистентность состояния', () => {
+  const tempDirs: string[] = [];
+
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('лимит и статистика переживают рестарт приложения', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'style-adapter-state-'));
+    tempDirs.push(dir);
+    const limitFile = path.join(dir, 'limits.json');
+    const usageFile = path.join(dir, 'usage.json');
+
+    const first = buildTestApp({
+      llm: new FakeLlm((input) => [input.text, `${input.text}!`]),
+      limitFile,
+      usageFile,
+    });
+    const token = await login(first.app);
+    const response = await request(first.app)
+      .post('/api/transform')
+      .set('Authorization', `Bearer ${token}`)
+      .send(transformPayload());
+    expect(response.status).toBe(200);
+
+    const second = buildTestApp({
+      llm: new FakeLlm((input) => [input.text, `${input.text}!`]),
+      limitFile,
+      usageFile,
+    });
+    const tokenAfterRestart = await login(second.app);
+
+    const limitResponse = await request(second.app)
+      .get('/api/limit')
+      .set('Authorization', `Bearer ${tokenAfterRestart}`);
+    expect(limitResponse.status).toBe(200);
+    expect(limitResponse.body.limit).toMatchObject({ limit: 3, used: 1, remaining: 2 });
+    expect(second.usageStore.today().requests).toBe(1);
   });
 });
 

@@ -41,6 +41,25 @@ export function createApp(deps: AppDeps): Express {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
+    // Шрифты грузятся с Google Fonts; inline-стили нужны слайдеру и Vite dev.
+    res.setHeader(
+      'Content-Security-Policy',
+      [
+        "default-src 'self'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+        "font-src 'self' https://fonts.gstatic.com",
+        "img-src 'self' data:",
+        "connect-src 'self'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+      ].join('; '),
+    );
+    if (deps.config.isProduction) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
     next();
   });
 
@@ -65,6 +84,10 @@ export function createApp(deps: AppDeps): Express {
       provider: deps.llm.name,
       mock: deps.llm.name === 'mock',
       limits: { dailyLimit: deps.config.dailyLimit, maxWords: deps.config.maxWords },
+      registration: {
+        enabled: deps.config.registrationEnabled,
+        requiresInvite: Boolean(deps.config.registrationInviteCode),
+      },
     });
   });
 

@@ -21,12 +21,17 @@ export interface TestContext {
 export function makeConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   return {
     port: 0,
+    isProduction: false,
     jwtSecret: 'test-secret',
     jwtExpiresIn: '1h',
     dailyLimit: 3,
     guestDailyLimit: 5,
     maxWords: 60,
     usersFile: '',
+    limitFile: '',
+    usageFile: '',
+    registrationEnabled: true,
+    registrationInviteCode: '',
     llm: {
       provider: 'mock',
       baseUrl: 'http://localhost',
@@ -73,11 +78,31 @@ export function buildTestApp(options: {
   dailyLimit?: number;
   now?: () => Date;
   usersFile?: string;
+  limitFile?: string;
+  usageFile?: string;
+  registrationEnabled?: boolean;
+  registrationInviteCode?: string;
+  isProduction?: boolean;
 }): TestContext {
-  const config = makeConfig({ dailyLimit: options.dailyLimit ?? 3 });
+  const config = makeConfig({
+    dailyLimit: options.dailyLimit ?? 3,
+    ...(options.isProduction !== undefined ? { isProduction: options.isProduction } : {}),
+    ...(options.registrationEnabled !== undefined
+      ? { registrationEnabled: options.registrationEnabled }
+      : {}),
+    ...(options.registrationInviteCode !== undefined
+      ? { registrationInviteCode: options.registrationInviteCode }
+      : {}),
+  });
   const logger = createMemoryLogger();
-  const limitStore = new LimitStore(config.dailyLimit, options.now);
-  const usageStore = new UsageStore({ timeZone: config.vk.timeZone, now: options.now });
+  const limitStore = new LimitStore(config.dailyLimit, options.now, {
+    storagePath: options.limitFile,
+  });
+  const usageStore = new UsageStore({
+    timeZone: config.vk.timeZone,
+    now: options.now,
+    storagePath: options.usageFile,
+  });
   const app = createApp({
     config,
     users: createUserDirectory(config.testUsers, {

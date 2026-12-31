@@ -26,11 +26,29 @@ describe('LoginScreen', () => {
     const onGuest = vi.fn();
 
     render(
-      <LoginScreen onLogin={onLogin} onRegister={onRegister} onGuest={onGuest} />,
+      <LoginScreen
+        onLogin={onLogin}
+        onRegister={onRegister}
+        onGuest={onGuest}
+        registrationEnabled
+      />,
     );
 
     await user.click(screen.getByRole('button', { name: /зарегистрироваться/i }));
     expect(onRegister).toHaveBeenCalledTimes(1);
+  });
+
+  it('скрывает кнопку регистрации, когда регистрация закрыта', () => {
+    render(
+      <LoginScreen
+        onLogin={vi.fn()}
+        onRegister={vi.fn()}
+        onGuest={vi.fn()}
+        registrationEnabled={false}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: /зарегистрироваться/i })).not.toBeInTheDocument();
   });
 
   it('кнопка гостевого режима вызывает onGuest', async () => {
