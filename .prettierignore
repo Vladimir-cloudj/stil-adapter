@@ -1,0 +1,10 @@
+node_modules/
+dist/
+client/dist/
+server/dist/
+coverage/
+server/data/
+package-lock.json
+screenshots/
+*.png
+*.crt
