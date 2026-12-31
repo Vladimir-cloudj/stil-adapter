@@ -107,7 +107,19 @@ MAX_WORDS=60
    - Working directory: `/home/АККАУНТ/app/server`
    - PORT: 8100 (остальные переменные уже в `server/.env`)
 
-Аккаунт и SSH-алиас можно переопределить: `ACCOUNT=... SSH_ALIAS=... bash deploy/alwaysdata/02-deploy.sh`.
+Аккаунт, SSH-алиас и путь к ключу можно переопределить:
+
+```bash
+ACCOUNT=stil-adapter \
+SSH_ALIAS=stil-adapter@ssh-stil-adapter.alwaysdata.net \
+SSH_KEY="$HOME/.ssh/alwaysdata_ed25519" \
+bash deploy/alwaysdata/02-deploy.sh
+```
+
+Скрипт сохраняет существующий `server/.env` в `~/data` на время замены `~/app` и возвращает его
+обратно. На сервере устанавливаются только прод-зависимости (~7 МБ), npm-кэш удаляется после
+установки. Если `server/.env` ещё нет, он создаётся с `LLM_PROVIDER=` (авто-выбор: GigaChat при
+наличии ключа в окружении панели, иначе mock).
 
 ### Другой хостинг
 

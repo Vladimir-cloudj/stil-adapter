@@ -12,11 +12,14 @@ mkdir -p "$DATA_DIR"
 chmod 700 "$DATA_DIR"
 
 cd "$APP_DIR"
+# Временный кэш npm: после установки удаляем, чтобы не занимать квоту хостинга.
+NPM_CACHE="$HOME/.npm-deploy-cache"
 if [ -f package-lock.json ]; then
-  npm ci --omit=dev --no-audit --no-fund
+  npm ci --omit=dev --no-audit --no-fund --cache "$NPM_CACHE"
 else
-  npm install --omit=dev --no-audit --no-fund
+  npm install --omit=dev --no-audit --no-fund --cache "$NPM_CACHE"
 fi
+rm -rf "$NPM_CACHE"
 
 if [ ! -f "$ENV_FILE" ]; then
   umask 077
@@ -29,7 +32,8 @@ if [ ! -f "$ENV_FILE" ]; then
     echo "LIMIT_FILE=$DATA_DIR/limits.json"
     echo "USAGE_FILE=$DATA_DIR/usage.json"
     echo "REGISTRATION_ENABLED=false"
-    echo "LLM_PROVIDER=mock"
+    # Авто-выбор: при наличии ключа GigaChat в окружении панели будет GigaChat, иначе mock.
+    echo "LLM_PROVIDER="
     echo "VK_BOT_ENABLED=false"
     echo "DAILY_LIMIT=50"
     echo "GUEST_DAILY_LIMIT=5"
